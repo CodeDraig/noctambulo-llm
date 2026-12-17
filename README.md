@@ -104,9 +104,8 @@ Requirements: Rust 1.95+ (edition 2024), a Vulkan/Metal/DX12 GPU (WGPU), and Nod
 console.
 
 ```bash
-git clone https://github.com/Hoosk/noctambulo-llm.git
-cd noctambulo-llm
-cargo build --release
+# From the root of this checkout
+cargo build --release --locked
 ```
 
 List every compiled backend and copy its selector:
@@ -227,6 +226,7 @@ doc/             architecture, training/, inference/, models/
 
 ## Documentation
 
+- [Rust compute stack and source revisions](doc/stack.md)
 - [Architecture](doc/architecture.md) — decoder, RoPE, GQA, RMSNorm, SwiGLU.
 - [Training](doc/training/train.md) — schedule, optimizer, regularization, datasets, eviction mask.
 - [Generation](doc/inference/generate.md) — sampling, KV cache, H2O eviction, spill/replay.
