@@ -372,14 +372,22 @@ fn _tick() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
+    fn expected_auto_device() -> burn::tensor::Device {
+        #[cfg(feature = "cuda")]
+        {
+            burn::tensor::Device::cuda(0)
+        }
+        #[cfg(not(feature = "cuda"))]
+        {
+            burn::tensor::Device::wgpu(burn::tensor::DeviceKind::DefaultDevice)
+        }
+    }
+
     #[test]
     fn test_parse_device_selectors() {
         use burn::tensor::DeviceKind;
-        assert_eq!(
-            parse_device("DefaultDevice"),
-            burn::tensor::Device::wgpu(DeviceKind::DefaultDevice)
-        );
+        assert_eq!(parse_device("DefaultDevice"), expected_auto_device());
         assert_eq!(
             parse_device("Cpu"),
             burn::tensor::Device::wgpu(DeviceKind::Cpu)
@@ -401,8 +409,7 @@ mod tests {
     #[test]
     fn test_parse_device_falls_back_on_garbage() {
         // Unknown / malformed selectors must never crash the worker.
-        use burn::tensor::DeviceKind;
-        let default = burn::tensor::Device::wgpu(DeviceKind::DefaultDevice);
+        let default = expected_auto_device();
         for selector in ["", "Intel Arc", "DiscreteGpu(x)", "../../etc"] {
             assert_eq!(parse_device(selector), default);
         }
