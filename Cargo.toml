@@ -33,7 +33,7 @@ autotune = ["burn/autotune"]
 # Backend features are selected above and default to the portable set. Fusion
 # and autotune stay opt-in: Burn 0.22 returns wrong results when both are
 # enabled together in cached decode (upstream burn#5257).
-burn = { version = "0.22", default-features = false, features = ["std", "train", "autodiff", "store"] }
+burn = { path = "stack/burn/crates/burn", version = "0.22", default-features = false, features = ["std", "train", "autodiff", "store"] }
 
 
 # Tokenización y acceso a Hugging Face
