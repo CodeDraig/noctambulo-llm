@@ -1,0 +1,26 @@
+[workspace]
+# Try
+# require version 2 to avoid "feature" additiveness for dev-dependencies
+# https://doc.rust-lang.org/cargo/reference/resolver.html#feature-resolver-version-2
+resolver = "2"
+
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+readme  = "README.md"
+version = "7.14.6085001"
+
+[workspace.dependencies]
+bindgen = "0.70.1"
+libc    = "0.2.159"
+log     = "0.4.22"
+regex   = "1.11.1"
+strum   = {version = "0.26.3", features = ["derive"]}
+
+### For xtask crate ###
+tracel-xtask = { version = "=5.0.0" }
+
+[profile.dev]
+debug = 0 # Speed up compilation time and not necessary.

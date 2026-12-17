@@ -240,10 +240,10 @@ pytorch-reader = { path = "crates/pytorch-reader", version = "0.22.1" }
 # cubecl-zspace = { path = "../cubecl/crates/cubecl-zspace", default-features = false }
 # cubek = { path = "../cubek/crates/cubek", default-features = false }
 ### For the release. ###
-cubecl = { version = "0.11.1", default-features = false }
-cubecl-common = { version = "0.11.1", default-features = false }
-cubecl-environment = { version = "0.11.1", default-features = false }
-cubecl-zspace = { version = "0.11.1", default-features = false }
+cubecl = { path = "../cubecl/crates/cubecl", version = "0.11.1", default-features = false }
+cubecl-common = { path = "../cubecl/crates/cubecl-common", version = "0.11.1", default-features = false }
+cubecl-environment = { path = "../cubecl/crates/cubecl-environment", version = "0.11.1", default-features = false }
+cubecl-zspace = { path = "../cubecl/crates/cubecl-zspace", version = "0.11.1", default-features = false }
 cubek = { path = "../cubek/crates/cubek", version = "0.3.1", default-features = false }
 
 [profile.dev]
