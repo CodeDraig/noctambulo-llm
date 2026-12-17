@@ -108,6 +108,9 @@ console.
 cargo build --release --locked
 ```
 
+The [Rust compute stack](doc/stack.md) is included under `stack/`. A normal
+clone contains the editable sources and requires no submodule setup.
+
 List every compiled backend and copy its selector:
 
 ```bash
@@ -179,8 +182,9 @@ limitations.
 ## Verification
 
 ```bash
-cargo test                  # 127 tests
-cargo clippy --all-targets  # clean
+cargo test --locked         # 127 application tests
+cargo clippy --locked --all-targets
+tools/verify-stack.sh       # check local resolution with Cargo, jq and awk
 cd web && npm run lint && npm run doctor && npm run build
 ```
 
@@ -220,6 +224,7 @@ src/
   import.rs      GGUF reader
   hf_import.rs   safetensors → native converter
   serve/         Axum API, ops, run history, telemetry, remote nodes
+stack/           Burn, CubeK, CubeCL, wgpu, Ash and supporting sources
 web/             React console (Vite + Tailwind)
 doc/             architecture, training/, inference/, models/
 ```
@@ -227,6 +232,7 @@ doc/             architecture, training/, inference/, models/
 ## Documentation
 
 - [Rust compute stack and source revisions](doc/stack.md)
+- [Integration checks and remaining limitations](doc/stack-verification.md)
 - [Architecture](doc/architecture.md) — decoder, RoPE, GQA, RMSNorm, SwiGLU.
 - [Training](doc/training/train.md) — schedule, optimizer, regularization, datasets, eviction mask.
 - [Generation](doc/inference/generate.md) — sampling, KV cache, H2O eviction, spill/replay.
