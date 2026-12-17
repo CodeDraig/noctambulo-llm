@@ -66,3 +66,7 @@ async-stream = "0.3"
 wgpu = { path = "stack/wgpu/wgpu", version = "30.0" }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 sysinfo = "0.39.6"
+
+[patch.crates-io]
+# gpu-allocator also depends on Ash through crates.io.
+ash = { path = "stack/ash/ash" }

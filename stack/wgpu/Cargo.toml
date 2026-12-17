@@ -279,7 +279,7 @@ raw-window-metal = "1.0"
 
 # Vulkan dependencies
 android_system_properties = "0.1.1"
-ash = "0.38"
+ash = { path = "../ash/ash", version = "0.38" }
 
 # DX12 dependencies
 range-alloc = "0.1"
@@ -329,6 +329,8 @@ ndk-sys = "0.6"
 
 # These overrides allow our examples to explicitly depend on release crates
 [patch.crates-io]
+# gpu-allocator also depends on Ash through crates.io.
+ash = { path = "../ash/ash" }
 wgpu = { path = "./wgpu" }
 
 env_logger = { version = "0.11", git = "https://github.com/rust-cli/env_logger.git", rev = "d550741" }

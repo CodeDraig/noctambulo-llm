@@ -248,3 +248,7 @@ cubek = { path = "../cubek/crates/cubek", version = "0.3.1", default-features = 
 
 [profile.dev]
 debug = 1 # Speed up compilation time and not necessary.
+
+[patch.crates-io]
+# gpu-allocator also depends on Ash through crates.io.
+ash = { path = "../ash/ash" }

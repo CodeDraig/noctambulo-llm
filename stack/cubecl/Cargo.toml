@@ -220,8 +220,8 @@ rspirv = { version = "0.16.0", package = "tracel-rspirv" }
 rustc_apfloat = "0.2"
 
 # CubeCL-WGPU
-ash = "0.38"
-tracel-ash = "0.39.5"
+ash = { path = "../ash/ash", version = "0.38" }
+tracel-ash = { path = "../tracel-ash/crates/ash", version = "0.39.5" }
 # tracel-ash = { path = "../tracel-ash/crates/ash" }
 
 # wgpu = { git = "https://github.com/gfx-rs/wgpu.git", rev = "bde709122f8320571ab1733ab055dcb54415a483" }
@@ -242,3 +242,7 @@ opt-level = 3
 [patch."https://github.com/pliron-org/pliron.git"]
 pliron = { version = "0.19" }
 pliron-derive = { version = "0.19" }
+
+[patch.crates-io]
+# gpu-allocator also depends on Ash through crates.io.
+ash = { path = "../ash/ash" }

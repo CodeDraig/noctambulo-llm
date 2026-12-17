@@ -89,3 +89,7 @@ opt-level = 0
 
 [profile.dev.build-override]
 opt-level = 3
+
+[patch.crates-io]
+# gpu-allocator also depends on Ash through crates.io.
+ash = { path = "../ash/ash" }

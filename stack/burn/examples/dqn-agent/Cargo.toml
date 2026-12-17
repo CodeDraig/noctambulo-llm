@@ -38,3 +38,7 @@ burn = { path = "../../crates/burn", version = "0.22.0", default-features = fals
 gym-rs = { version = "0.3.1", branch = "main", git = "https://github.com/MathisWellmann/gym-rs" }
 rand = { version = "0.10.1", default-features = false, features = ["std_rng"] }
 derive-new = { version = "0.7.0", default-features = false }
+
+[patch.crates-io]
+# gpu-allocator also depends on Ash through crates.io.
+ash = { path = "../../../ash/ash" }
