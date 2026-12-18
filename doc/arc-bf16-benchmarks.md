@@ -7,6 +7,10 @@ process-resident VRAM while training and 2.26 GiB during inference.
 The models were trained from scratch for **84 updates**. These numbers
 describe early convergence and the specific workloads below.
 
+The [350M follow-up](arc-350m-convergence.md) compares 448 updates
+per run across three seeds on Arc and Flex, with both native and
+identical dropout masks.
+
 ## Training
 
 ![Training loss over 84 updates. Arc and Flex track closely on 25M and 100M. The 350M run has brief loss spikes in epoch three.](arc-bf16-training.svg)
