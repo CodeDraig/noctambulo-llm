@@ -516,7 +516,6 @@ pub fn train_with_events(
         // later `--resume` continues the schedule instead of restarting it.
         train_state.global_step = global_step;
         train_state.epochs_done += 1;
-        train_state.best_val_loss = best_val_loss;
         train_state.rng_state = shuffle_rng.state();
 
         if val_dataset.len() > 0 {
@@ -580,6 +579,7 @@ pub fn train_with_events(
             }
         }
 
+        train_state.best_val_loss = best_val_loss;
         let state_dir = save_dir.unwrap_or_else(|| Path::new(output_dir));
         if let Err(e) = persist_train_state(&optim, &train_state, state_dir) {
             emit_log(tx, format!("Warning: failed to save training state: {e}"));

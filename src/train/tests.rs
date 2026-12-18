@@ -509,6 +509,57 @@ use crate::storage;
         );
     }
 
+    #[test]
+    fn test_epoch_checkpoint_includes_current_validation_loss() {
+        let device = Device::flex().autodiff();
+        let dir = test_dir("checkpoint_validation");
+        let (tokenizer, corpus) = tiny_tokenizer_and_corpus(&dir);
+        let config = ModelConfig::new(tokenizer.vocab_size(), 32, 2, Some(2), 1, 8, 0.1, 0.0);
+        let checkpoints = dir.join("checkpoints");
+        let output = dir.join("output");
+        let (tx, rx) = std::sync::mpsc::channel();
+        train_with_events(
+            None,
+            Some(&corpus),
+            None,
+            config,
+            &tokenizer,
+            1,
+            2,
+            0.0001,
+            None,
+            Some(96),
+            0.25,
+            1,
+            0,
+            Some(&checkpoints),
+            None,
+            &device,
+            crate::config::DType::BF16,
+            output.to_str().unwrap(),
+            0,
+            LossOptions::default(),
+            &tx,
+            &Arc::new(AtomicBool::new(false)),
+            None,
+        )
+        .unwrap();
+        let loss = rx
+            .try_iter()
+            .find_map(|event| match event {
+                TrainingEvent::Val { loss, .. } => Some(loss),
+                _ => None,
+            })
+            .expect("epoch must emit a validation loss");
+        assert!(loss.is_finite());
+        // Final output is saved separately and cannot repair the epoch sidecar.
+        for path in [&checkpoints, &output] {
+            let state = state::load_train_state(Some(path)).unwrap();
+            assert_eq!(state.epochs_done, 1);
+            assert_eq!(state.best_val_loss, Some(loss));
+        }
+    }
+
     /// A warm start may point at a model directory: the loader resolves
     /// `model_weights.bpk` and tolerates the absence of training sidecars.
     #[test]
