@@ -75,9 +75,9 @@ including five native AMD processes and two using the RDNA 2 override.
 The five original forward and cache buffers on both Flex and Arc still
 match the pre-integration captures byte for byte. Selecting
 `vulkan:discrete(0)` explicitly reproduced the default Vulkan captures.
-These are BF16 conversion checks and f32 model runs. The application's
-static `devices --json` flag for Vulkan still reports `supports_bf16: false`.
-Full BF16 training was not tested.
+These earlier checks covered BF16 conversions and f32 model runs.
+[BF16 training and inference](#bf16-training-and-inference) below covers
+the subsequent mixed-precision runs and the updated device flags.
 
 Batch-four evaluation, batch-one evaluation and 12-token greedy generation
 matched the Flex CLI output in five ROCm debug rounds, two ROCm release
@@ -156,3 +156,178 @@ CARGO_NET_OFFLINE=true ./tools/verify-stack.sh --workspaces
 The last command assumes the external packages are already cached. The
 audit found all 79 integrated dependencies local and checked all eight
 workspace roots with Cargo metadata and dependency trees.
+
+## BF16 training and inference
+
+On 2026-12-17 the release CLI trained, evaluated and generated text on Flex,
+Intel Arc B580 via Vulkan and AMD integrated gfx1036 via ROCm. The same
+[Flex checkpoint and tokenizer](stack-verification.md#numerical-comparison)
+started each run. The model has two layers, width 64, context 16, vocabulary
+157, four query heads, two KV heads and 133,504 learned values. Dropout was
+zero. This small fixture tests correctness and repeatability.
+
+### What runs in BF16
+
+Use `--dtype bf16` on each invocation, including when resuming. The
+[model](../src/model/llm.rs) uses [BF16 inputs and BF16 results](../src/model/layers.rs)
+for projections, both attention products and the tied output head. The casts
+participate in backpropagation. Bias, embeddings, normalization, softmax,
+residuals, loss, master weights, gradient accumulation and AdamW state use
+f32. Checkpoints retain the original f32 format. KV storage is independent.
+The default remains f32.
+
+The explicit selectors on this machine were `flex`, `vulkan:discrete(0)` and
+`rocm:0`. Verify them with `devices --json` before comparing other machines.
+The BF16 flag checks storage and either arithmetic or matrix acceleration.
+The Arc supports BF16 cooperative matrices without general BF16 arithmetic.
+Invalid indices, malformed ROCm selectors, the unsupported integrated Vulkan
+adapter and WebGPU/WGSL all returned errors in BF16 mode. A build without
+the ROCm feature also rejected an explicit ROCm request.
+
+CubeCL compilation logs from an extra release run showed 45 Arc BF16 matmul
+compilations using SPIR-V `BFloat16KHR`, cooperative matrices and
+`OpCooperativeMatrixMulAddKHR` with f32 accumulation. All 32 AMD BF16 matmul
+compilations widened BF16 inputs to f32 on the GPU. This gfx1036 path uses
+BF16 operands and results with f32 arithmetic. The logged runs reproduced
+the final weight and optimizer tensors on both GPUs.
+
+### Discrepancies investigated
+
+- **ROCm launch failure.** A `16 × 64` by `64 × 157` projection requested
+  69,632 bytes of shared memory on a device with 65,536. Even the smallest
+  register partition used the entire budget for output. The
+  [CubeK selector](../stack/cubek/crates/cubek-matmul/src/multi_level/routines/selector/unit.rs)
+  now reduces the number of whole execution planes when shrinking the
+  partition is insufficient. The regression exercises 32 KiB, 64 KiB and
+  the original 69,632-byte budget.
+- **Arc rotary embeddings.** Device trigonometry placed some rotated keys
+  and queries on different sides of BF16 rounding boundaries. In BF16 mode
+  [RoPE](../src/model/rope.rs) computes the shared position constants in
+  host f32 and uploads them. The rotations and matrix products stay on the
+  selected device. On the initial batch of four, differing Arc logits fell
+  from 2,807 to 22 out of 10,048. The largest remaining difference was
+  0.0009765625. AMD matched Flex on that batch.
+- **Arc run-to-run variability.** Five identical runs with the global sum
+  used for gradient clipping produced four distinct sets of final weights
+  and AdamW moments. Using a [single-axis reduction](../stack/burn/crates/burn-optim/src/grad_clipping/base.rs)
+  over each flattened parameter gradient produced one set across five
+  runs. The BF16 trainer uses this reduction for the same L2 norm and
+  threshold. The f32 trainer retains its original reduction.
+- **Residual rounding.** A trace of 19 products located the first remaining
+  Arc difference in the second block's MLP. With identical BF16 operands,
+  one of 16,384 outputs rounded to adjacent BF16 values. The f64 dot
+  product was 0.000161645934, just below the midpoint 0.000161647797.
+  Arc returned the closer value. Flex and ROCm returned the next value
+  above it. This is consistent with the accumulation order affecting the
+  final rounding. The comparison keeps each backend's matrix computation.
+
+### End-to-end results
+
+The release CLI ran three times per backend in separate directories. Each
+run read the same 364-token corpus, split 18 training and four validation
+sequences, processed 18 microbatches across two epochs and performed 10
+AdamW updates. Evaluation covered the full corpus, including training
+examples. All 26 model tensors and 52 moment tensors were finite. Every
+weight changed. Within each backend the unpacked weights, moments, step
+counters and saved training state were byte-identical across all three runs.
+
+| Measurement | Flex | Arc Vulkan | AMD ROCm |
+| --- | ---: | ---: | ---: |
+| Initial evaluation loss | 5.0439 | 5.0439 | 5.0439 |
+| Final evaluation loss | 4.9802 | 4.9801 | 4.9802 |
+| Final perplexity | 145.5041 | 145.4912 | 145.4981 |
+| Best validation loss | 5.038051 | 5.038100 | 5.038007 |
+| Final weights, relative L2 error | reference | 0.00928% | 0.00690% |
+| Total weight change, relative L2 error | reference | 0.9945% | 0.7399% |
+| AdamW first moment, relative L2 error | reference | 0.5594% | 0.5577% |
+| AdamW second moment, relative L2 error | reference | 0.5778% | 0.6091% |
+
+Relative L2 error is the norm of the difference divided by the norm of
+the Flex result. The weight-change row subtracts the common starting
+weights first. A separate four-step gradient capture found a maximum
+relative L2 gradient error of 0.804% on Arc and 0.783% on AMD. The largest
+absolute loss difference across those steps was below 0.00016.
+
+All three backends also resumed the same Flex-trained checkpoint including
+optimizer and scheduler state. All 26 AdamW counters advanced from 10 to
+15, and training resumed at microbatch 18 and finished at 27. Evaluation
+loss after that epoch was 4.9699 on Flex, 4.9698 on Arc and 4.9699 on AMD.
+
+For the prompt `Rust`, all three backends returned the same 12 greedy token
+IDs before training and again after training. Instrumentation in an isolated
+build checked IDs before detokenization. The two sequences were different
+from each other. The original f32 Flex release and the two rebuilt binaries
+also agreed on f32 evaluation metrics and generated text.
+
+The loopback API repeated the two-epoch run with `dtype` set to `bf16`
+and an explicit `device` on `/api/train` and `/api/generate`. For each
+backend, the unpacked model and optimizer tensors matched the release CLI
+byte for byte. The API and CLI generated identical text at each stage.
+This check used a temporary server token and did not exercise the browser UI.
+
+### Inference with shared and separately trained weights
+
+For each final checkpoint, all backends ran full forwards with batches 1,
+2 and 4, then eight-token prefill and eight single-token steps with each of
+f32, f16, int8 and q4 KV storage. That gives 27,632 logits per comparison.
+The inputs used token IDs `(37 * i + 11) % 157`. All logits were finite and
+representable exactly as BF16. The table compares each GPU against Flex
+loading the **same weights**.
+
+| Checkpoint trained by | Arc differing logits | Arc max absolute error | AMD differing logits |
+| --- | ---: | ---: | ---: |
+| Flex | 0 | 0 | 0 |
+| Arc | 595 | 0.001953125 | 0 |
+| ROCm | 319 | 0.001953125 | 0 |
+
+With each backend loading **its own trained weights**, f32-cache logits
+differed from Flex by 0.558% relative L2 on Arc and 0.549% on AMD. Q4
+amplified the difference to 1.35% and 2.98% respectively. Q4 logits
+matched bit for bit on all three shared final checkpoints. The separate
+training trajectories explain the large Q4 difference in this experiment.
+On the initial checkpoint, low-bit KV differences also occurred with fixed
+weights. The largest absolute difference across those cache runs was
+0.00390625. An isolated check of 51,200 f32-to-f16 casts on each device
+found no conversion errors.
+
+These measurements bound the tested cases. They do not establish bitwise
+agreement across devices, convergence on long runs, stochastic equivalence
+with dropout, or accuracy on larger models.
+
+### Reproduce the checks
+
+The [regression tests](../src/model/bf16_tests.rs) start from a seeded Flex
+model, check every parameter gradient and run one AdamW update with weight
+decay disabled. They compare logits, loss, gradients, updates and cached
+decode. The two hardware tests are opt-in. The following commands include
+them on the selectors used here.
+
+```sh
+cargo build --release --locked --features rocm
+target/release/noctambulo-llm devices --json
+cargo test --locked --features rocm bf16_tests -- --include-ignored --nocapture --test-threads=1
+cargo test --release --locked --features rocm -- --include-ignored --test-threads=1
+cargo test --locked --manifest-path stack/cubek/Cargo.toml -p cubek-matmul --lib --features cubecl/rocm
+BURN_DEVICE=flex cargo test --locked --manifest-path stack/burn/Cargo.toml -p burn-optim --lib --features burn-core/flex
+```
+
+The default release passed 130 application tests. Debug and release with
+ROCm each passed 132. CubeK matmul passed 41 and Burn optimizers passed
+132. Clippy completed for the application with ROCm enabled. The offline
+Cargo metadata and tree audit still found all 79 integrated packages local.
+
+For the CLI comparison, set `bin` to the absolute path to the release binary.
+Use a fresh directory per run with `corpus.txt`, `custom_tokenizer.json`
+and a copy of the same initial model in `initial-weights/`. Set `device` to
+one selector at a time. The first run starts from just the model weights
+and config. A full resume also includes the optimizer and training state.
+
+```sh
+mkdir checkpoints
+"$bin" --device "$device" eval --dtype bf16 --model-dir initial-weights --file corpus.txt --eval-batch-size 4
+"$bin" --device "$device" generate Rust --dtype bf16 --model-dir initial-weights --seed 42 --temp 0 --top-k 1 --max-tokens 12
+"$bin" --device "$device" train --dtype bf16 --file corpus.txt --resume initial-weights \
+  --epochs 2 --batch-size 2 --grad-accum 2 --val-split 0.2 --lr 0.0003 --save-dir checkpoints
+"$bin" --device "$device" eval --dtype bf16 --file corpus.txt --eval-batch-size 4
+"$bin" --device "$device" generate Rust --dtype bf16 --seed 42 --temp 0 --top-k 1 --max-tokens 12
+```

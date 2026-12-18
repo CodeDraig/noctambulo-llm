@@ -18,7 +18,7 @@ The `train` subcommand accepts **23 CLI** configuration parameters:
 | `--file <path>` | `Option<String>` | `None` | Path to a local text file on the filesystem to use as the training corpus. |
 | `--dataset-file <filename>` | `String` | `TinyStories-train.txt` | Name of the target file to download and inspect inside the Hugging Face repository. |
 | `--preset <name>` | `Option<String>` | `None` | Architecture preset (`nano`, `tiny`, `small`, `base`); explicit dimension flags take precedence. |
-| `--dtype <name>` | `String` | `f32` | Compute precision. Only `f32` is trainable in this engine: the trainer rejects `f16` (its optimizer path is f32-only) and `bf16` is rejected because WGSL does not support it. Checkpoints are saved in f32. |
+| `--dtype <name>` | `String` | `f32` | Train in `f32` or use [BF16 matrix products](../gpu-verification.md#bf16-training-and-inference) with `bf16` on supported devices. Master weights, optimizer state and checkpoints stay in f32. Specify `--dtype bf16` again when resuming. Training rejects `f16`. |
 | `--batch-size <n>` | `usize` | `128` | Number of sequences per training batch (*batch*). A larger size makes better use of the GPU and accelerates convergence, but requires more VRAM. |
 | `--epochs <n>` | `usize` | `3` | Number of complete passes through the processed dataset. |
 | `--max-tokens <n>` | `usize` | `100000000` (100M) | Maximum number of tokens to load from the dataset. A value of `0` disables the limit and loads the full dataset. The reference Chinchilla budget is ~20 tokens per parameter. |

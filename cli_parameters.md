@@ -26,7 +26,7 @@ Runs the neural network training pipeline on the selected backend (WGPU auto, Vu
 | `--file` | `Option<String>`| `None` | Path to a local plain-text or binary (`.bin`) file to train on. |
 | `--dataset-file` | `String` | `"TinyStories-train.txt"` | Target file name inside the HF dataset repository. |
 | `--preset` | `Option<String>` | `None` | Architecture preset: `nano` (~2M), `tiny` (~5.5M), `small` (~30M), `base` (~100M). Explicit flags take precedence. |
-| `--dtype` | `String` | `"f32"` | Compute precision. Only `f32` is trainable in this engine: the trainer rejects `f16` (its optimizer path is f32-only) and `bf16` is not supported by the WGPU/WGSL backend. Checkpoints are always stored in f32. |
+| `--dtype` | `String` | `"f32"` | Train in `f32` or use `bf16` for matrix products on supported devices. Master weights, AdamW state and checkpoints stay in f32. Training rejects `f16`. |
 | `--batch-size` | `usize` | `128` | Batch size to process on the GPU before the weight update. |
 | `--epochs` | `usize` | `3` | Number of complete passes through the dataset. With `--resume`, **additional** epochs. |
 | `--max-tokens` | `usize` | `100000000` | Maximum number of tokens to load from the corpus. A value of `0` trains on the full file. The Chinchilla reference is ~20 tokens/parameter. |
@@ -86,6 +86,7 @@ Evaluates the cross-entropy loss, perplexity ($PPL$) and bits per byte (BPB) of 
 | `--file` | `Option<String>`| `None` | Path to the evaluation text or `.bin` file. |
 | `--dataset-file`| `String` | `"TinyStories-train.txt"` | Target file name in HF. |
 | `--n-ctx` | `Option<usize>`| `None` | Overrides the context window for evaluation. |
+| `--dtype` | `String` | `"f32"` | Evaluate with `f32`, `bf16` matrix products or `f16` weights. The loss uses f32 logits. |
 | `--eval-batch-size` | `usize` | `16` | Evaluation batch (lower it if there is OOM on small GPUs). |
 | `--eval-batches` | `usize` | `0` | Maximum number of batches to evaluate (`0` = all). There used to be a fixed limit of 100. BPB is not available for `.bin` datasets (they do not know their size in bytes). |
 | `--max-tokens` | `usize` | `0` | Tokenizes at most this many dataset tokens before evaluating (`0` = all). Useful to evaluate a slice of a huge corpus instead of tokenizing it fully. Pairs with `--eval-batches`. |
@@ -123,7 +124,7 @@ Performs autoregressive text inference using the model loaded from `--model-dir`
 | `--rep-penalty` | `f32` | `1.6` | Repetition penalty. Discourages repeated tokens by dividing their logits. |
 | `--max-tokens` | `usize` | `50` | Maximum number of new tokens to generate. |
 | `--seed` | `Option<u64>` | `None` | Random seed of the Xorshift generator for reproducibility. |
-| `--dtype` | `String` | `"f32"` | Compute precision: `f32` or `f16` (weights are cast to half precision in memory; half-precision logits can flip tokens on weakly trained models). |
+| `--dtype` | `String` | `"f32"` | Generate with `f32`, `bf16` matrix products or `f16` weights. Reduced precision can change token choices. |
 | `--kv-cache-dtype` | `String` | `"f32"` | KV cache precision: `f32`, `f16` (rows stored as half precision), `int8` (4 values per i32 word + per-block scales) or `q4` (8 nibbles per i32 word + per-block scales). |
 | `--rope-scaling` | `String` | `"none"` | RoPE context-extension strategy: `none`, `linear`, `ntk` or `yarn`. |
 | `--rope-factor` | `f32` | `1.0` | Context-extension factor (e.g. `2.0` doubles the usable context). |
@@ -205,6 +206,12 @@ Serves the web console (React build in `web/dist`) and the JSON/SSE API to contr
 
 ## 🔌 12. `devices` Subcommand Parameters
 Lists every backend compiled into this binary, the adapters/devices it can reach, supported float dtypes (`f32`/`f16`/`bf16`) and the exact selector to pass to `--device`.
+
+For training, evaluation and generation, `bf16` (also `bfloat16`) means
+[BF16 matrix products](doc/gpu-verification.md#bf16-training-and-inference).
+The `supports_bf16` flag covers this use. A device can support these products
+without general BF16 arithmetic. Use an explicit device selector to verify
+a particular GPU. WebGPU/WGSL cannot run this mode.
 
 | Parameter | Type | Default | Technical Description / Function |
 | :--- | :--- | :--- | :--- |

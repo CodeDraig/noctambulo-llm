@@ -11,7 +11,9 @@ The `generate` subcommand allows performing autoregressive text inference from a
 | Flag / Argument | Type | Default Value | Detailed Description |
 | :--- | :--- | :--- | :--- |
 | `<prompt>` *(Positional)* | `String` | **Required** | Input seed text from which the model will continue generating text. |
-| `--temp <float>` | `f32` | `0.9` | Sampling temperature ($T$). Scales the logits before softmax. Higher values increase diversity/creativity, while values close to `0.0` make the result deterministic. |
+| `--dtype <name>` | `String` | `f32` | Use `f32`, [BF16 matrix products](../gpu-verification.md#bf16-training-and-inference) with `bf16`, or in-memory `f16` weights. The checkpoint stays in f32. |
+| `--kv-cache-dtype <name>` | `String` | `f32` | Select KV storage independently with `f32`, `f16`, `int8` or `q4`. |
+| `--temp <float>` | `f32` | `0.9` | Sampling temperature ($T$). Scales the logits before softmax. The sampler treats nonpositive values as `0.001`. Use `--top-k 1` for greedy decoding. |
 | `--top-k <n>` | `usize` | `60` | Top-K sampling. Restricts the selection to only the $K$ tokens with the highest probability, discarding the rest. |
 | `--top-p <float>` | `f32` | `0.9` | Nucleus sampling (Top-P). Keeps the minimal set of tokens whose cumulative probability sum reaches or exceeds the threshold $p$. |
 | `--min-p <float>` | `f32` | `0.1` | Min-P threshold. Excludes any token whose probability is lower than $\text{min\_p} \times P_{\max}$, eliminating the "noisy tail" of flat distributions. |

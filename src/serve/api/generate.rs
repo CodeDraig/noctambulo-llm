@@ -33,7 +33,7 @@ pub(super) struct GenerateRequest {
     rope_scaling: Option<String>,
     #[serde(default = "default_rope_factor")]
     rope_factor: f32,
-    /// Compute precision: f32 (default) or f16.
+    /// Use f32 (default), BF16 matrix products or f16 weights.
     #[serde(default)]
     dtype: Option<String>,
     /// KV cache precision: f32 (default), f16, int8 or q4.

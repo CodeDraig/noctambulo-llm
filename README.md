@@ -56,13 +56,14 @@ Start it before bed. Check the loss curve over coffee.
 - AdamW with decoupled weight decay, gradient clipping, label smoothing, z-loss.
 - Datasets from plain text, Parquet (direct ingest, no intermediate `.txt`) or the Hugging
   Face Hub; exact-duplicate removal, weighted mixing, `.bin` fingerprints.
-- f32 training on WGPU, Vulkan/SPIR-V, CUDA (`--features cuda`) or Flex CPU; records are always f32.
+- f32 training on WGPU, Vulkan/SPIR-V, CUDA (`--features cuda`), ROCm (`--features rocm`) or Flex CPU.
+- [BF16 mixed precision](doc/gpu-verification.md#bf16-training-and-inference) with `--dtype bf16` on supported devices. Training keeps master weights, AdamW state and checkpoints in f32.
 - Burn Remote: expose a machine's accelerators with `remote-server` and train/generate on them with `--device ws://host:port#0` or `iroh://<id>#0`.
 
 **Inference**
 - Top-K, Top-P, Min-P, temperature and repetition penalty.
 - Streaming tokens over SSE with cancellation and live tok/s.
-- f32/f16 compute and f32/f16/int8/q4 KV cache storage.
+- f32, f16 or BF16 mixed precision for generation and evaluation. KV cache storage is independently selectable as f32, f16, int8 or q4.
 - RoPE context extension: `linear`, `ntk`, `yarn` — generate past the trained window.
 
 **KV cache engineering** (the part most engines leave on the table)

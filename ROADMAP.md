@@ -1,16 +1,16 @@
 # 🗺️ Noctámbulo Roadmap
 
-Last updated: 2026-11-13 (portable multi-backend fabric, Burn Remote client/server, nocturnal UI overhaul).
+Updated 2026-12-17 with [BF16 training and inference results](doc/gpu-verification.md#bf16-training-and-inference).
 
 ## Current Status
 
-- Complete engine: BPE tokenizer, datasets (txt/bin/parquet with direct ingest and dedupe), `train` (real gradient accumulation, full-state resume, safe stop, f16, RoPE context extension, sliding window + sinks, cross-layer KV sharing, MLA latent cache, label smoothing, z-loss, AdamW weight decay), `eval` (BPB, all batches, early stopping, `--max-tokens` slice), `generate` (CLI + SSE streaming, RoPE scaling flags, f32/f16, bounded ring cache), GGUF `export` (with `rope.scaling.*` and `attention.sliding_window` keys, `--approx` for grouped models, exact folding for MLA) and the `serve` web suite.
-- 127 tests green (`cargo test`), `cargo clippy --all-targets` clean, ESLint + react-doctor 100/100 in `web/`, and a 21/21 CDP browser smoke run on the built bundle.
+- Complete engine: BPE tokenizer, datasets (txt/bin/parquet with direct ingest and dedupe), `train` (real gradient accumulation, full-state resume, safe stop, BF16 mixed precision, RoPE context extension, sliding window + sinks, cross-layer KV sharing, MLA latent cache, label smoothing, z-loss, AdamW weight decay), `eval` (BPB, all batches, early stopping, `--max-tokens` slice), `generate` (CLI + SSE streaming, RoPE scaling flags, f32/f16/bf16, bounded ring cache), GGUF `export` (with `rope.scaling.*` and `attention.sliding_window` keys, `--approx` for grouped models, exact folding for MLA) and the `serve` web suite.
+- 130 default release tests and 132 with ROCm (including hardware tests), `cargo clippy --all-targets` clean, ESLint + react-doctor 100/100 in `web/`, and a 21/21 CDP browser smoke run on the built bundle.
 - Correctness fixes retained from the Burn 0.21 era (`WgpuHalf` and `align_compute_dtype` no longer exist in the 0.22 engine):
   1. **M=1 GEMV**: burn-wgpu's autotuned cubek GEMV kernel returned wrong results for output widths >= 32, so token-by-token decode silently diverged from the batched forward. Fusion/autotune are now disabled (see Dependency Upgrades) and the model still **pads single-token forwards to M=2** before every matmul and slices row 0 back out (`Llm::forward`/`forward_with_cache`) as a defensive workaround. Regression tests cover prefill + decode on WGPU and Flex.
-  2. **f16 compute**: `Llm::cast_compute_dtype` casts parameters after loading, and the RoPE tables/cache scales follow the compute dtype. Records stay f32, so `generate --dtype f16` is in-memory only.
+  2. **f16 compute**: `Llm::with_compute_dtype` casts parameters after loading for f16, and the RoPE tables/cache scales follow the compute dtype. Records stay f32, so `generate --dtype f16` is in-memory only.
   3. **f16 cache storage**: `KvCache::preallocated` probes the backend for real f16 support and panics instead of silently wasting the memory saving.
-  4. **f16 training**: AdamW moment estimates underflow in f16 (the first update explodes and the loss stays at ln(vocab)); `train --dtype f16` is rejected with a clear error. Training is f32-only.
+  4. **f16 training**: AdamW moment estimates underflow in f16 (the first update explodes and the loss stays at ln(vocab)); `train --dtype f16` is rejected with a clear error. Training supports f32 and BF16 matrix products with f32 master weights and optimizer state.
 - Quantized cache (`--kv-cache-dtype int8|q4`): packed i32 words (4 int8 or 8 int4) plus per-block f32 scales, written with `slice_assign` and dequantized on read. Burn's native `QFloat` lacks `slice`/`slice_assign`, so the packed representation sidesteps it and works on every backend. Tested for parity against the f32 cache (standard + MLA + window) and for real storage; int8 decode matches f32 bit-for-bit on the trained models.
 - Web: React 19 + Vite + TypeScript + Tailwind v4 built locally (no CDN), English UI, HttpOnly-cookie auth, served from `web/dist` by Axum. Train/Datasets/Generate/Models/Export/Devices views plus run history and live telemetry.
 - ✅ **Portable backend fabric**: WGPU (auto), Vulkan/SPIR-V, WebGPU, Flex CPU (SIMD + Rayon) and Burn Remote compile by default; CUDA, ROCm, Metal, CubeCL CPU and x86-v4 are opt-in Cargo features. `--device`/`NOCTAMBULO_DEVICE` accepts `auto`, `wgpu:integrated(0)`, `vulkan`, `flex`, `cuda:0`, `ws://host:port#0` and `iroh://<id>#0`. `devices` lists selectors and dtypes; `remote-server` exposes local devices over WebSocket/Iroh with token auth. The Web API/UI can attach/remove remote nodes, see their devices online/offline and set the default device.
@@ -41,7 +41,7 @@ Known prerequisites discovered in Phase 0: all existing checkpoints are invalid 
 ## Stage D — Training Quality and Speed
 
 1. ✅ **Token budget**: default 10M → 100M, Chinchilla-style warning (~20 tokens/parameter) and `nano`/`tiny`/`small`/`base` presets.
-2. ✅ **FP16**: `--dtype f32|f16` flag (single WGPU/Flex device; f16 training is rejected). `bf16` dropped: WGSL does not support it and cubecl crashes; an explicit error is returned instead. Records are always f32, so generate/export are unaffected.
+2. ✅ **Compute precision** supports `f32` and `bf16` for training, evaluation and generation. Evaluation and generation also accept `f16`. WGSL cannot run BF16 matrix products. Records stay in f32.
 3. ✅ **Eval**: removed the fixed 100-batch cap (`--eval-batches`, 0 = all), added the BPB (bits-per-byte) metric and early stopping (`--early-stop-patience`).
 4. ✅ **RoPE scaling**: `linear`, `ntk` (dynamic NTK) and `yarn` strategies with a configurable factor. The per-layer RoPE cache extends to `factor × n_ctx` (capped), `generate`/`eval` take `--rope-scaling`/`--rope-factor`, the web Generate view exposes both, and GGUF exports carry `llama.rope.scaling.{type,factor,original_context_length}`.
 5. ✅ **Datasets**: document-level streaming readers (`.parquet`, `.jsonl`, `.json`, `<|endoftext|>`-delimited `.txt`, line `.txt`), multi-source weighted mixing directly to `.bin`/training memory (no intermediate `combined_corpus.txt`/`weighted_mix.txt`), and `--dedupe` drops exact duplicate documents for every format.
@@ -69,7 +69,7 @@ Known prerequisites discovered in Phase 0: all existing checkpoints are invalid 
 ## Technical Debt (Docs and Strings)
 
 - ✅ **Translate all documentation to English**: README, `cli_parameters.md`, `doc/*.md`, ROADMAP and the auxiliary notes, with no Spanish copies.
-- ✅ **Code strings and help text**: the remaining Spanish comments/messages in `src/` were translated; `serve --token` now documents that omitting it disables auth and `train --dtype` states that `bf16` is rejected by the WGPU backend.
+- ✅ **Code strings and help text** cover mixed precision on `train`, `eval` and `generate`. The remaining Spanish messages in `src/` were translated.
 
 ## Third-Party Model Support
 
