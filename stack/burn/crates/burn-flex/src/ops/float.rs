@@ -922,7 +922,11 @@ impl FloatTensorOps<Flex> for Flex {
                 let mut out = vec![Dst::default(); src.len()];
                 let bf16_slice: &mut [bf16] = bytemuck::cast_slice_mut(&mut out);
                 for (dst, &v) in bf16_slice.iter_mut().zip(f64_slice.iter()) {
-                    *dst = bf16::from_f64(v);
+                    // half 2.7.1 discards the low 32 bits before checking for a tie.
+                    // Keep any nonzero tail in the lowest bit it examines.
+                    let bits = v.to_bits();
+                    let sticky = u64::from(bits as u32 != 0) << 32;
+                    *dst = bf16::from_f64(f64::from_bits(bits | sticky));
                 }
                 return out;
             }
@@ -1285,6 +1289,29 @@ mod tests {
     use burn_backend::TensorData;
 
     use crate::Flex;
+
+    #[test]
+    fn f64_to_bf16_preserves_bits_beyond_the_midpoint() {
+        use burn_backend::ops::FloatTensorOps;
+        use burn_std::{FloatDType, bf16};
+
+        let tie = 1.0f64 + 1.0 / 256.0;
+        let tiny = f64::from_bits((1023 - 134) << 52); // Half a BF16 subnormal step.
+        let input = crate::FlexTensor::from_data(TensorData::from([
+            tie.next_down(),
+            tie,
+            tie.next_up(),
+            -tie.next_up(),
+            1.0 + 3.0 / 256.0,
+            tiny,
+            tiny.next_up(),
+            -0.0,
+        ]));
+        let result = Flex::float_cast(input, FloatDType::BF16);
+        let data: Vec<bf16> = result.into_data().try_into_vec().unwrap();
+        let bits: Vec<_> = data.into_iter().map(bf16::to_bits).collect();
+        assert_eq!(bits, [0x3f80, 0x3f80, 0x3f81, 0xbf81, 0x3f82, 0, 1, 0x8000]);
+    }
 
     #[test]
     fn test_float_into_int_i32() {

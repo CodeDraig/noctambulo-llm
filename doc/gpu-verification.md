@@ -98,7 +98,7 @@ Flex. A full-precision comparison measured one f32 step of loss difference
 metrics and greedy text matched in all three runs. The experimental fusion
 and autotuning options remain opt-in.
 
-## A limit of the Flex reference
+## Flex f64-to-BF16 rounding
 
 For every adjacent pair of positive normal finite BF16 numbers, the wide
 cast probe took the exact f64 midpoint and each immediate f64 neighbor,
@@ -108,12 +108,28 @@ each passed all 195,066 cases and produced identical bytes. The original
 Flex f64-to-BF16 cast differed on 32,512 of these deliberately selected
 inputs. This count is specific to the boundary probe.
 
-Flex calls `half 2.7.1`'s `bf16::from_f64`, which discards the low 32 bits
-before the tie check. For example, `1.0039062500000002` was treated as
-exactly halfway and rounded down. In a separate copy, preserving a nonzero
-discarded tail in the lowest retained bit corrected all 32,512 cases.
-The isolated copy passed 426 Flex library tests. The repository keeps the
-original Flex reference for the application comparisons.
+The original Flex tensor cast used `bf16::from_f64` from `half 2.7.1`,
+which discards the low 32 bits before checking for a tie. For example,
+`1.0039062500000002` rounded to `1.0` as if it were exactly halfway.
+The [corrected cast](../stack/burn/crates/burn-flex/src/ops/float.rs)
+sets the lowest retained bit whenever any of the discarded bits is nonzero.
+That input now rounds to `1.0078125`. The exact midpoint `1.00390625`
+still rounds to the even endpoint `1.0`.
+
+The regression test failed on the original cast and passed after the fix.
+All 426 Flex library tests passed. The corrected Flex output matched the
+saved Arc and ROCm results byte for byte across the 195,066 cases. A
+separate CPU sweep checked 326,400 signed endpoints, halfway values and
+their immediate neighbors, including subnormals and the overflow boundary.
+Seven additional checks covered infinities, underflow and NaNs.
+
+Repeating the 195,066 cases through Burn's device dispatch on Flex, Arc
+and ROCm produced identical bytes on all three. On each backend, the
+30,144 f32 model logits and the 2,048 f32-to-BF16 round trips were
+byte-identical to that backend's pre-fix measurements. The default
+release and ROCm builds passed 127 and 128 application tests respectively.
+Burn's Flex backend suite with SIMD and Rayon passed 3,822 tests, with
+35 tests and one documentation example ignored.
 
 ## Reproduce the hardware tests
 
@@ -122,6 +138,8 @@ AMD device as HIP device 0. Check that the BF16 test actually runs on the
 selected adapter. An unsupported adapter can return early.
 
 ```sh
+cargo test --locked --manifest-path stack/burn/Cargo.toml -p burn-flex --lib \
+  f64_to_bf16_preserves_bits_beyond_the_midpoint
 CUBECL_WGPU_DEFAULT_DEVICE='DiscreteGpu(0)' cargo test --locked \
   --manifest-path stack/cubecl/Cargo.toml -p cubecl-wgpu --features spirv \
   --lib tests_spirv::bf16_conversion -- --nocapture
