@@ -113,6 +113,43 @@ fn bf16_flex_trains_and_decodes() {
     assert_eq!(result.gradients.len(), result.update.len());
 }
 
+fn check_dropout(device: Device) {
+    let ad = device.clone().autodiff();
+    let model = ModelConfig::new(157, 64, 4, Some(2), 2, 16, 0.2, 0.0)
+        .init_model(&ad)
+        .train()
+        .with_compute_dtype(DType::BF16, &ad)
+        .unwrap();
+    for block in &model.blocks {
+        for layer in [
+            &block.attn.attn_dropout,
+            &block.attn.resid_dropout,
+            &block.mlp.mlp_dropout,
+        ] {
+            let mask = values(layer.forward(Tensor::<2>::ones([128, 256], &ad)));
+            let dropped = mask.iter().filter(|&&x| x == 0.0).count();
+            let rate = dropped as f64 / mask.len() as f64;
+            assert!((rate - 0.2).abs() < 0.03, "dropout rate {rate}");
+            assert!(mask.iter().all(|&x| x == 0.0 || x == 1.25));
+        }
+    }
+    let forward = || values(model.forward(tokens(&ad, 2, 0, 16)));
+    assert_ne!(forward(), forward());
+
+    // The trainer validates on the autodiff device. Disabling dropout
+    // must depend on the module's mode even when gradients are possible.
+    let valid = model.valid();
+    let inference = values(valid.forward(tokens(&device, 2, 0, 16)));
+    for _ in 0..2 {
+        assert_eq!(inference, values(valid.forward(tokens(&ad, 2, 0, 16))));
+    }
+}
+
+#[test]
+fn bf16_flex_dropout_modes() {
+    check_dropout(Device::flex());
+}
+
 #[cfg(any(feature = "vulkan", feature = "rocm"))]
 fn compare(device: Device) {
     fn close(label: &str, reference: &[f32], actual: &[f32], limit: f64) {
@@ -150,4 +187,18 @@ fn bf16_vulkan_matches_flex() {
 #[ignore = "requires a ROCm GPU"]
 fn bf16_rocm_matches_flex() {
     compare(Device::rocm(0));
+}
+
+#[cfg(feature = "vulkan")]
+#[test]
+#[ignore = "requires a discrete Vulkan GPU with BF16 matrix support"]
+fn bf16_vulkan_dropout_modes() {
+    check_dropout(Device::vulkan(burn::tensor::DeviceKind::DiscreteGpu(0)));
+}
+
+#[cfg(feature = "rocm")]
+#[test]
+#[ignore = "requires a ROCm GPU"]
+fn bf16_rocm_dropout_modes() {
+    check_dropout(Device::rocm(0));
 }
