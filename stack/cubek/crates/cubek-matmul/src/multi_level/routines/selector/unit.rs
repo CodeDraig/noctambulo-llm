@@ -553,7 +553,7 @@ fn selection(
         "Invalid stage size after normalization: m={stage_size_m}, n={stage_size_n}"
     );
 
-    let (stage_size_m, stage_size_n) = match stage_scaling {
+    let (mut stage_size_m, mut stage_size_n) = match stage_scaling {
         StageScaling::Enabled(f) => (stage_size_m / f as u32, stage_size_n / f as u32),
         StageScaling::Disabled => (stage_size_m, stage_size_n),
     };
@@ -562,8 +562,8 @@ fn selection(
 
     // Shrink the register partition until the stage footprint fits the per-cube
     // shared-memory budget, else launch fails the `SharedMemoryTooBig` check on
-    // shapes sharing an autotune bucket with the benchmarked one. Partition is
-    // the safe knob: tile (vectorization) and stage (unit mapping) stay intact.
+    // shapes sharing an autotune bucket with the benchmarked one. Prefer to
+    // keep the original unit mapping and vectorization.
     let mut p = p;
     let tiling_scheme = loop {
         let tiling_scheme = TilingScheme::builder()
@@ -575,9 +575,18 @@ fn selection(
 
         if unit_stage_smem_bytes(&tiling_scheme, dtypes, stage_buffering, problem.accumulator)
             <= max_smem
-            || !halve_largest_partition(&mut p)
         {
             break tiling_scheme;
+        }
+        if !halve_largest_partition(&mut p) {
+            // Even a 1x1x1 partition needs one output tile per unit. With
+            // 256 units and 8x8 f32 accumulators that alone takes 64 KiB.
+            // Reduce by whole planes, preserving the vectorized tile size.
+            let units = stage_size_m * stage_size_n;
+            if units < 2 * plane_dim || !units.is_multiple_of(2 * plane_dim) {
+                break tiling_scheme;
+            }
+            (stage_size_m, stage_size_n) = closest_factor_pair(units / 2);
         }
     };
 
@@ -719,6 +728,54 @@ fn scale_partition(setting: PartitionScaling, axis: usize, max_exp: u32, div_exp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bf16_unit_output_leaves_room_for_inputs() {
+        use cubecl::{ir::AddressType, zspace::shape};
+
+        let globals = MatmulElems::new_deprecated::<half::bf16>().as_global_elems();
+        let dtypes = MatmulElems::from_globals(&globals);
+        let problem = MatmulProblem::from_parameters(
+            16,
+            157,
+            64,
+            shape![1],
+            shape![1],
+            MatrixLayout::RowMajor,
+            MatrixLayout::RowMajor,
+            MatrixLayout::RowMajor,
+            None,
+            None,
+            globals,
+            AddressType::default(),
+        );
+        let select = |budget| {
+            general_unit_selector(
+                &problem,
+                32,
+                false,
+                8,
+                None,
+                budget,
+                Default::default(),
+                &dtypes,
+                &MatmulVectorSizes {
+                    lhs: 8,
+                    rhs: 1,
+                    out: 1,
+                },
+            )
+            .tiling_scheme
+        };
+        for (budget, units) in [(65536, 128), (32768, 64), (69632, 256)] {
+            let scheme = select(budget);
+            assert_eq!(
+                scheme.partitions_per_stage_along_m() * scheme.partitions_per_stage_along_n(),
+                units
+            );
+            assert!(unit_stage_smem_bytes(&scheme, &dtypes, 1, problem.accumulator) <= budget);
+        }
+    }
 
     /// The out stage is charged at the writer's allocation (one tile per stage
     /// partition), like `requested_smem_bytes`; charging the full stage would
