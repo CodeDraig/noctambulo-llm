@@ -6,6 +6,8 @@ mod generate;
 mod hf_import;
 mod import;
 mod model;
+#[cfg(all(target_os = "linux", feature = "rocm"))]
+mod rocm;
 mod serve;
 mod storage;
 mod train;
@@ -588,6 +590,8 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .device
         .clone()
         .or_else(|| std::env::var("NOCTAMBULO_DEVICE").ok());
+    #[cfg(all(target_os = "linux", feature = "rocm"))]
+    rocm::configure_copies(&cli.command, selector.as_deref())?;
     backend::request_device(selector, remote_token);
 
     match cli.command {

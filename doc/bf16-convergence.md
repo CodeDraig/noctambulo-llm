@@ -5,8 +5,10 @@ cross-entropy. The longest run on each backend used 896 AdamW updates.
 The comparison covers an Intel Arc B580 on Vulkan/SPIR-V, the integrated
 gfx1036 in an AMD Ryzen 9 7900 on ROCm/HIP, and Flex on the CPU. See
 [BF16 execution](gpu-verification.md#what-runs-in-bf16) for the precision
-of each operation. The release build used `--features rocm` and explicitly
-selected each device. No architecture or SDMA overrides were set.
+of each operation. The original release build used `--features rocm` and
+explicitly selected each device. The original runs used no architecture
+or SDMA overrides. See [ROCm process overlap](#rocm-process-overlap) for
+the subsequent change to the copy path.
 
 ## Training
 
@@ -238,21 +240,63 @@ third HIP process logged exhaustion of the two SDMA queues. This occurred
 Only the two stalled test processes were terminated. The interrupted runs
 were excluded and restarted from the original weights. With one HIP process
 at a time, the replacements, extended run, cross-device comparisons and
-release tests completed without another logged GPU fault. The verification
-procedure therefore runs jobs sequentially on this APU. Concurrent HIP
-processes remain an open driver/runtime issue. No device reset, global
-configuration change or restriction on application concurrency was applied.
+release tests completed without another logged GPU fault.
+
+### Concurrent replay and fix
+
+Three overlapping evaluations on the previous binary reproduced the
+kernel's `No more SDMA queue to allocate (2 total queues)` and
+`DQM create queue type 1 failed. ret -12`. The same failure occurred
+when two evaluations overlapped a 336-update training run. All three
+evaluations could still return correct losses, so checking just their
+exit codes or output missed the failure.
+
+On Linux, [ROCm startup](../src/rocm.rs) checks the KFD topology before
+opening HIP. When the only KFD GPU is an integrated gfx1036 with one
+SDMA engine and two queues, the application defaults to compute copies
+(`HSA_ENABLE_SDMA=0`). It re-executes once with that process environment
+and the original arguments. An explicit setting takes precedence. Mixed
+GPU topologies, unavailable properties and commands that cannot use HIP
+retain their previous behavior. No system setting or driver was changed.
+
+The follow-up monitored KFD queue types for each PID, checked the kernel
+log for AMD GPU errors and checked every process result. Separate working
+directories kept tokenizer, checkpoint and output paths independent.
+
+| Simultaneous work on `rocm:0` | Result |
+| --- | --- |
+| Three evaluations | All passed, losses 6.9819, 6.9764 and 6.9764 |
+| Two trainers, 1.12M and 4.79M | Both completed 56 updates |
+| 4.79M, native dropout, 336 updates and 36 evaluations | Held-out loss 5.4930 |
+| 4.79M, paired dropout, 336 updates and 36 evaluations | Held-out loss 5.4851 |
+
+Each of the 72 evaluations of the initial 1.12M weights returned 6.9764.
+All 72 had active compute queues at the same time as their trainer.
+Both long runs launched an evaluation at update 320. With at most three
+simultaneous processes, there were no observed SDMA queues, new AMD
+kernel warnings, faults or stalls. In a separate run with
+`HSA_ENABLE_SDMA=1`, a type 1 queue appeared again. The paired run
+reproduced all 6,048 dropout mask hashes, final f32 weights and AdamW
+moments byte for byte against the earlier single-process ROCm run.
+
+The original command-processor read fault did not recur even on the
+previous binary. Its cause remains unconfirmed. This verifies removal
+of the queue allocation failure and successful concurrent execution on
+the tested APU. A separate burst with more processes produced a compute
+queue oversubscription warning. Throughput under heavy contention and
+other drivers remain unverified.
 
 ## Reproduction
 
-Use a release build with the same explicit selectors. The following tests
-include the opt-in hardware checks. The default release suite passed 132
-tests and the ROCm release suite passed 135 at the dropout-test revision.
+Use a release build with the same explicit selectors. With the follow-up
+fixes, the default release suite passed 134 tests and the ROCm release
+suite passed 139, including the opt-in hardware checks.
 
 ```sh
 cargo build --release --locked --features rocm
 target/release/noctambulo-llm devices --json
 cargo test --release --locked --features rocm bf16_tests -- --include-ignored --nocapture --test-threads=1
+cargo test --release --locked -- --include-ignored --test-threads=1
 cargo test --release --locked --features rocm -- --include-ignored --test-threads=1
 ```
 
@@ -303,3 +347,25 @@ and per-product captures required an isolated diagnostic build. These
 measurements cover small Rust-source corpora and up to 4.79M parameters.
 They do not measure full-scale pretraining or establish statistical
 equivalence across backends.
+
+For a short concurrent check, run the following in Bash from the directory
+with the tokenizer. Use the large initial weights for `initial` and leave
+`HSA_ENABLE_SDMA` unset to test the default. Check the three losses and
+the kernel log. While the workers are live, the files under
+`/sys/class/kfd/kfd/proc/<pid>/queues/*/type` should show compute queues
+(`0`) without SDMA queues (`1`) on this APU.
+
+```bash
+out=$(mktemp -d)
+start=$(date +%s)
+pids=()
+for worker in 1 2 3; do
+  "$bin" --device rocm:0 eval --dtype bf16 --model-dir "$initial" \
+    --file "$heldout" --max-tokens 4097 --eval-batch-size 2 \
+    > "$out/$worker.log" 2>&1 &
+  pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid" || echo "Worker $pid failed"; done
+grep 'Cross-Entropy Loss' "$out"/*.log
+journalctl -q -k --since "@$start" --no-pager | awk '/amdgpu|kfd/'
+```

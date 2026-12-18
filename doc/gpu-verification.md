@@ -40,7 +40,9 @@ the fixed test binary to ordinary `hipMalloc` with a process-local diagnostic
 library made the first logit zero instead of `-0.040570613`. The normal
 binary passed with batches 4, 1, 2, 4 and 1 on the same model. No library
 shim, architecture override, disabled SDMA or serialized launches were needed
-for the fixed application.
+for those single-process checks. The later
+[concurrency fix](bf16-convergence.md#concurrent-replay-and-fix) changes
+the default copy path on this two-queue APU.
 
 This isolates a working allocation policy for the tested APU. A standalone
 copy probe did not reproduce the fault. The exact defect inside the driver
