@@ -167,6 +167,27 @@ use crate::storage;
     }
 
     #[test]
+    fn test_bf16_validation_matches_standalone_eval() {
+        let device = Device::flex();
+        let training = device.clone().autodiff();
+        training.seed(47);
+        let model = ModelConfig::new(128, 128, 4, Some(2), 2, 128, 0.1, 0.0)
+            .init_model(&training)
+            .with_compute_dtype(crate::config::DType::BF16, &training)
+            .unwrap()
+            .valid();
+        let dataset = TextDataset {
+            tokens: (0..1025).map(|i| (i * 37 % 127) as u32).collect(),
+            n_ctx: 128,
+            step: 128,
+            total_bytes: 0,
+        };
+        let standalone = evaluate_dataset(&model, &dataset, 2, 0, &device);
+        let in_training = evaluate_dataset(&model, &dataset, 2, 0, &training);
+        assert_eq!(in_training, standalone);
+    }
+
+    #[test]
     fn test_log_event_serialization() {
         let ev = TrainingEvent::LogEvent {
             line: "Dataset split: 100 training samples".into(),

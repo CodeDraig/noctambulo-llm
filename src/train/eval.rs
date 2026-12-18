@@ -22,6 +22,9 @@ pub fn evaluate_dataset(
     if dataset.len() == 0 {
         return (0.0, 1.0, None);
     }
+    // Match the plain device of model.valid(). Autodiff inputs can select
+    // a different softmax implementation even when dropout is disabled.
+    let eval_device = device.clone().inner();
     let total_batches = dataset.len().div_ceil(batch_size);
     let eval_batches = if max_batches == 0 {
         total_batches
@@ -35,7 +38,7 @@ pub fn evaluate_dataset(
         let end = std::cmp::min(start + batch_size, dataset.len());
         let indices: Vec<usize> = (start..end).collect();
 
-        let (inputs, targets) = dataset.get_batch(&indices, model.n_ctx, device);
+        let (inputs, targets) = dataset.get_batch(&indices, model.n_ctx, &eval_device);
         let logits = model.forward(inputs).cast(burn::tensor::FloatDType::F32);
         let [b, t, v] = logits.dims();
 

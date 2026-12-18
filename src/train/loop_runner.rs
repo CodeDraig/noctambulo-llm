@@ -602,7 +602,7 @@ pub fn train_with_events(
                 .ok()
                 .flatten()
                 .map(crate::generate::EvictionOptions::from),
-            device,
+            &device.clone().inner(),
         ).ok();
 
         if let Some(text) = &preview {
