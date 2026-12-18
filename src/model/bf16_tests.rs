@@ -1,0 +1,153 @@
+//! Compare a complete training step and cached inference on identical weights.
+use super::{KvCacheDtype, Llm, ModelConfig};
+use crate::{config::DType, train};
+use burn::module::{Module, ModuleVisitor, Param};
+use burn::optim::{AdamWConfig, GradientsParams};
+use burn::tensor::{Device, Int, Tensor, TensorData};
+
+fn tokens(device: &Device, batch: usize, start: usize, length: usize) -> Tensor<2, Int> {
+    let ids = (start..start + batch * length)
+        .map(|i| ((37 * i + 11) % 157) as i32)
+        .collect();
+    Tensor::from_data(TensorData::new(ids, [batch, length]), device)
+}
+
+fn values<const D: usize>(t: Tensor<D>) -> Vec<f32> {
+    let data = t.into_data().try_to_vec::<f32>().unwrap();
+    assert!(data.iter().all(|v| v.is_finite()));
+    data
+}
+
+fn parameters(model: &Llm, grads: Option<&GradientsParams>) -> Vec<f32> {
+    struct Collect<'a>(Option<&'a GradientsParams>, Vec<f32>);
+    impl ModuleVisitor for Collect<'_> {
+        fn visit_float<const D: usize>(&mut self, param: &Param<Tensor<D>>) {
+            let tensor = match self.0 {
+                Some(g) => g.get::<D>(param.id).expect("missing parameter gradient"),
+                None => param.val(),
+            };
+            self.1.extend(values(tensor));
+        }
+    }
+    let mut collect = Collect(grads, vec![]);
+    model.visit(&mut collect);
+    collect.1
+}
+
+struct Step {
+    logits: Vec<f32>,
+    loss: f32,
+    gradients: Vec<f32>,
+    update: Vec<f32>,
+    decoded: Vec<f32>,
+}
+
+fn step(initial: &Llm, device: Device) -> Step {
+    let train_device = device.clone().autodiff();
+    let model = initial
+        .clone()
+        .to_device(&device)
+        .train()
+        .with_compute_dtype(DType::BF16, &train_device)
+        .unwrap();
+    let before = parameters(initial, None);
+    assert_eq!(before, parameters(&model, None));
+    let output = model.forward(tokens(&train_device, 2, 0, 16));
+    let logits = values(output.clone());
+    // The tied projection returns the BF16 product widened to f32 for loss.
+    assert!(logits.iter().all(|x| x.to_bits() & 0xffff == 0));
+    let targets = tokens(&train_device, 2, 1, 16).reshape([32, 1]);
+    let loss = train::compute_loss(output.reshape([32, 157]), targets, Default::default());
+    let loss_value = values(loss.clone())[0];
+    let grads = GradientsParams::from_grads(loss.backward(), &model);
+    let gradients = parameters(&model, Some(&grads));
+    assert_eq!(gradients.len(), before.len());
+    assert!(gradients.iter().any(|g| g.abs() > 1e-4));
+    let mut adam = AdamWConfig::new()
+        .with_weight_decay(0.0)
+        .init()
+        .with_grad_clipping(burn::grad_clipping::GradientClipping::NormSingleAxis(1.0));
+    let trained = adam.step(3e-4, model, grads).valid();
+    let update: Vec<_> = parameters(&trained, None)
+        .into_iter()
+        .zip(before)
+        .map(|(a, b)| a - b)
+        .collect();
+    assert!(update.iter().any(|x| x.abs() > 1e-4));
+    let mut cache = trained.new_kv_caches(16, KvCacheDtype::F32, &device);
+    let mut decoded = values(trained.forward_with_cache(tokens(&device, 1, 0, 8), 0, &mut cache));
+    for pos in 8..16 {
+        decoded.extend(values(trained.forward_with_cache(
+            tokens(&device, 1, pos, 1),
+            pos,
+            &mut cache,
+        )));
+    }
+    assert!(decoded.iter().all(|x| x.to_bits() & 0xffff == 0));
+    Step {
+        logits,
+        loss: loss_value,
+        gradients,
+        update,
+        decoded,
+    }
+}
+
+fn fixture() -> Llm {
+    let cpu = Device::flex();
+    cpu.seed(47);
+    ModelConfig::new(157, 64, 4, Some(2), 2, 16, 0.0, 0.0)
+        .init_model(&cpu.autodiff())
+        .valid()
+}
+
+#[test]
+fn bf16_flex_trains_and_decodes() {
+    let cpu = Device::flex();
+    let model = fixture();
+    let full = values(model.forward(tokens(&cpu, 2, 0, 16)));
+    let result = step(&model, cpu);
+    assert_ne!(full, result.logits);
+    assert!(result.loss > 0.0);
+    assert_eq!(result.decoded.len(), 16 * 157);
+    assert_eq!(result.gradients.len(), result.update.len());
+}
+
+#[cfg(any(feature = "vulkan", feature = "rocm"))]
+fn compare(device: Device) {
+    fn close(label: &str, reference: &[f32], actual: &[f32], limit: f64) {
+        assert_eq!(reference.len(), actual.len());
+        let norm = reference.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>();
+        let error = reference
+            .iter()
+            .zip(actual)
+            .map(|(&x, &y)| f64::from(x - y).powi(2))
+            .sum::<f64>();
+        let relative = (error / norm).sqrt();
+        eprintln!("{label} relative L2 error {relative:.6e}");
+        assert!(relative < limit, "{label} relative L2 error {relative}");
+    }
+    eprintln!("{device:?} {:?}", device.identity());
+    let initial = fixture();
+    let reference = step(&initial, Device::flex());
+    let actual = step(&initial, device);
+    assert!((reference.loss - actual.loss).abs() < 0.001);
+    close("logits", &reference.logits, &actual.logits, 0.01);
+    close("gradients", &reference.gradients, &actual.gradients, 0.02);
+    close("AdamW update", &reference.update, &actual.update, 0.05);
+    close("cached logits", &reference.decoded, &actual.decoded, 0.02);
+}
+
+#[cfg(feature = "vulkan")]
+#[test]
+#[ignore = "requires a discrete Vulkan GPU with BF16 matrix support"]
+fn bf16_vulkan_matches_flex() {
+    compare(Device::vulkan(burn::tensor::DeviceKind::DiscreteGpu(0)));
+}
+
+#[cfg(feature = "rocm")]
+#[test]
+#[ignore = "requires a ROCm GPU"]
+fn bf16_rocm_matches_flex() {
+    compare(Device::rocm(0));
+}

@@ -29,6 +29,8 @@ pub use rope::{
     ROPE_BASE_THETA, RopeSpec, extended_ctx_len, rope_cos_sin, rope_cos_sin_at, rope_spec,
 };
 
+#[cfg(all(test, feature = "flex"))]
+mod bf16_tests;
 #[cfg(test)]
 mod parity_tests;
 #[cfg(test)]
