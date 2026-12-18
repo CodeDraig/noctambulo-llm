@@ -820,6 +820,55 @@ fn synthetic(name: &str, backend: &str, device_type: &str, selector: &str) -> De
     }
 }
 
+fn local_heap_bytes(heaps: impl Iterator<Item = (u64, u32)>) -> Option<u64> {
+    // VkMemoryHeapFlagBits in the Vulkan ABI. A heap can have several
+    // memory types, so count the heap once, irrespective of its mappings.
+    const VK_MEMORY_HEAP_DEVICE_LOCAL_BIT: u32 = 1;
+    let bytes = heaps
+        .filter(|(_, flags)| flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT != 0)
+        .try_fold(0u64, |sum, (size, _)| sum.checked_add(size))?;
+    (bytes > 0).then_some(bytes)
+}
+
+fn adapter_vram(adapter: &wgpu::Adapter, info: &wgpu::AdapterInfo) -> Option<u64> {
+    // Integrated adapters may expose system RAM as a device-local heap.
+    // A binding or buffer limit is never a measure of dedicated VRAM.
+    if info.device_type != wgpu::DeviceType::DiscreteGpu || info.backend != wgpu::Backend::Vulkan {
+        return None;
+    }
+    #[cfg(any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_os = "freebsd"
+    ))]
+    {
+        // SAFETY: The HAL guard keeps this physical device and its owning
+        // instance alive for the read-only query. No handle escapes.
+        let properties = unsafe {
+            let vk = adapter.as_hal::<wgpu::hal::api::Vulkan>()?;
+            vk.shared_instance()
+                .raw_instance()
+                .get_physical_device_memory_properties(vk.raw_physical_device())
+        };
+        local_heap_bytes(
+            properties
+                .memory_heaps_as_slice()
+                .iter()
+                .map(|h| (h.size, h.flags.as_raw())),
+        )
+    }
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_os = "freebsd"
+    )))]
+    {
+        None
+    }
+}
+
 fn wgpu_choices() -> Vec<DeviceChoice> {
     use std::collections::HashMap;
 
@@ -875,20 +924,15 @@ fn wgpu_choices() -> Vec<DeviceChoice> {
             format!("{prefix}:{kind}({index})")
         };
 
-        let mut vram_bytes = None;
-        if let Ok((device, _queue)) =
-            futures::executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-        {
-            let max_buf = device.limits().max_buffer_size;
-            if max_buf > 0 {
-                vram_bytes = Some(max_buf);
-            }
-        }
+        let vram_bytes = adapter_vram(&adapter, &info);
 
         // wgpu's portable features do not expose Vulkan cooperative matrix
         // types. Query Burn for the same adapter selected by the CLI.
         let supports_bf16 = info.backend == wgpu::Backend::Vulkan
-            && vram_bytes.is_some()
+            && futures::executor::block_on(
+                adapter.request_device(&wgpu::DeviceDescriptor::default()),
+            )
+            .is_ok()
             && device_from_selector(&selector).is_ok_and(|device| supports_bf16_matmul(&device));
         out.push(DeviceChoice {
             name: info.name.clone(),
@@ -912,6 +956,17 @@ fn wgpu_choices() -> Vec<DeviceChoice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vram_counts_only_device_local_heaps() {
+        let heaps = [(256 << 20, 1), (64 << 30, 0), (8 << 30, 3)];
+        assert_eq!(
+            local_heap_bytes(heaps.into_iter()),
+            Some((8 << 30) + (256 << 20))
+        );
+        assert_eq!(local_heap_bytes([(64 << 30, 0)].into_iter()), None);
+        assert_eq!(local_heap_bytes([(0, 1)].into_iter()), None);
+    }
 
     #[test]
     fn bf16_rejects_invalid_selectors_and_webgpu_before_opening_a_device() {

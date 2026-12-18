@@ -1,5 +1,8 @@
 //! Live system telemetry: process CPU/RSS, system memory and GPU memory
-//! counters where the OS exposes them (nvidia-smi or DRM sysfs).
+//! counters where the OS exposes them (nvidia-smi, DRM sysfs or Xe).
+
+#[cfg(target_os = "linux")]
+mod xe;
 
 use std::time::Instant;
 
@@ -39,7 +42,7 @@ pub(super) struct GpuMemory {
     /// AMD `gpu_busy_percent`); `None` otherwise (e.g. Intel i915 needs
     /// CAP_PERFMON, so the process GPU counter is reported instead).
     utilization_pct: Option<f64>,
-    /// Where the numbers came from (`nvidia-smi` or `sysfs`).
+    /// Where the numbers came from (`nvidia-smi`, `sysfs` or `xe`).
     source: String,
 }
 
@@ -301,6 +304,8 @@ fn collect() -> Telemetry {
     if gpus.is_empty() {
         gpus = sysfs_gpus();
     }
+    #[cfg(target_os = "linux")]
+    xe::append_gpus(&mut gpus);
     if gpus.is_empty() {
         notes.push(
             "No GPU memory counters exposed by the OS on this system; only process and system memory are reported."
