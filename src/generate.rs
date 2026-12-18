@@ -157,7 +157,15 @@ fn sample_logits(
     }
 
     let mut indexed_scores: Vec<(usize, f32)> = logits_vec.iter().copied().enumerate().collect();
-    indexed_scores.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    indexed_scores.sort_unstable_by(|a, b| {
+        // Flex argmax returns the first maximum. Lower scores must not
+        // influence which tied token survives greedy truncation.
+        if top_k == 1 && a.1 == b.1 {
+            a.0.cmp(&b.0)
+        } else {
+            b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
+        }
+    });
 
     if top_k > 0 && top_k < indexed_scores.len() {
         indexed_scores.truncate(top_k);
@@ -554,6 +562,18 @@ mod tests {
 
         let token = sample_logits(&mut logits, &tokens, 0.001, 1, 1.0, 0.0, 1.0, &mut rng);
         assert_eq!(token, 1); // highest score index is 1
+    }
+
+    #[test]
+    fn greedy_ties_follow_flex_argmax_independent_of_lower_logits() {
+        for shift in [0, 5] {
+            let mut logits: Vec<_> = (0..48).map(|i| ((i + shift) % 48) as f32).collect();
+            logits[0] = 64.0;
+            logits[13] = 64.0;
+            let mut rng = XorshiftRng::new(43);
+            let token = sample_logits(&mut logits, &[], 0.0, 1, 1.0, 0.0, 1.0, &mut rng);
+            assert_eq!(token, 0, "shift {shift}");
+        }
     }
 
     #[test]
