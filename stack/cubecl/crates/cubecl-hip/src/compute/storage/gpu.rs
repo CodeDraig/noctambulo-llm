@@ -1,5 +1,5 @@
 use crate::compute::status::checked;
-use cubecl_core::server::IoError;
+use cubecl_core::{ir::amd::GfxArch, server::IoError};
 use cubecl_environment::backtrace::BackTrace;
 use cubecl_server::storage::{ComputeStorage, StorageHandle, StorageId, StorageUtilization};
 use std::collections::HashMap;
@@ -12,6 +12,7 @@ use crate::AMD_MAX_BINDINGS;
 /// for launching kernels.
 pub struct GpuStorage {
     mem_alignment: usize,
+    uncached: bool,
     memory: HashMap<StorageId, (cubecl_hip_sys::hipDeviceptr_t, u64)>,
     /// The bytes `memory` holds.
     allocated: u64,
@@ -39,10 +40,27 @@ impl GpuStorage {
     pub fn new(mem_alignment: usize) -> Self {
         Self {
             mem_alignment,
+            uncached: false,
             memory: HashMap::new(),
             allocated: 0,
             deallocations: Vec::new(),
             ptr_bindings: PtrBindings::new(),
+        }
+    }
+
+    pub(crate) fn for_device(
+        mem_alignment: usize,
+        integrated: bool,
+        arch: Option<&GfxArch>,
+    ) -> Self {
+        // Reusing cached pages on the gfx1036 APU can corrupt results or fault a
+        // subsequent kernel. The RDNA 2 override reports this APU as gfx1030.
+        let uncached = cfg!(target_os = "linux")
+            && integrated
+            && matches!(arch.map(GfxArch::name), Some("gfx1036" | "gfx1030"));
+        Self {
+            uncached,
+            ..Self::new(mem_alignment)
         }
     }
 
@@ -53,7 +71,7 @@ impl GpuStorage {
         for id in self.deallocations.drain(..) {
             if let Some((ptr, size)) = self.memory.remove(&id) {
                 self.allocated -= size;
-                // SAFETY: `ptr` was obtained from a prior `hipMalloc` call and
+                // SAFETY: `ptr` was obtained from a synchronous HIP allocation and
                 // has not been freed yet. `hipFree` synchronizes the device, so
                 // in-flight work never sees the page disappear.
                 let status = unsafe { cubecl_hip_sys::hipFree(ptr) };
@@ -143,7 +161,7 @@ impl ComputeStorage for GpuStorage {
     )]
     fn alloc(&mut self, size: u64) -> Result<StorageHandle, IoError> {
         let id = StorageId::new();
-        // Plain (synchronous) `hipMalloc` on purpose: `hipMallocAsync` draws
+        // Synchronous allocation on purpose: `hipMallocAsync` draws
         // from the driver's async mempool, which on ROCm never returns freed
         // memory to the OS (`hipFreeAsync` + `hipMemPoolTrimTo(0)` keep the
         // high-water mark forever — measured on gfx1151). The pools above
@@ -155,9 +173,17 @@ impl ComputeStorage for GpuStorage {
         // stored in `self.memory` and freed via `hipFree` on deallocation.
         unsafe {
             let mut ptr: *mut ::std::os::raw::c_void = std::ptr::null_mut();
-            let status = cubecl_hip_sys::hipMalloc(&mut ptr, size as usize);
-
-            checked("hipMalloc", status)?;
+            if self.uncached {
+                let status = cubecl_hip_sys::hipExtMallocWithFlags(
+                    &mut ptr,
+                    size as usize,
+                    cubecl_hip_sys::hipDeviceMallocUncached,
+                );
+                checked("hipExtMallocWithFlags", status)?;
+            } else {
+                let status = cubecl_hip_sys::hipMalloc(&mut ptr, size as usize);
+                checked("hipMalloc", status)?;
+            }
 
             self.memory.insert(id, (ptr, size));
             self.allocated += size;
@@ -194,5 +220,22 @@ unsafe impl Send for GpuResource {}
 impl core::fmt::Debug for GpuStorage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("GpuStorage".to_string().as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uncached_pages_are_specific_to_the_affected_apu() {
+        let uncached = |integrated, name| {
+            GpuStorage::for_device(256, integrated, Some(&GfxArch::parse(name))).uncached
+        };
+        assert_eq!(uncached(true, "gfx1036"), cfg!(target_os = "linux"));
+        assert_eq!(uncached(true, "gfx1030:xnack-"), cfg!(target_os = "linux"));
+        assert!(!uncached(false, "gfx1030"));
+        assert!(!uncached(true, "gfx1151"));
+        assert!(!GpuStorage::for_device(256, true, None).uncached);
     }
 }

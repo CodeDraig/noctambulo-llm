@@ -408,6 +408,7 @@ impl HipServer {
     ) -> Self {
         let config = CubeClRuntimeConfig::get();
         let max_streams = config.streaming.max_streams;
+        let arch = ctx.compilation_options.arch.clone();
 
         Self {
             ctx,
@@ -418,6 +419,7 @@ impl HipServer {
                     mem_config,
                     mem_alignment,
                     is_integrated,
+                    arch,
                     utilities.logger.clone(),
                     captures,
                 ),

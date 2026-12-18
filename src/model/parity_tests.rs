@@ -68,3 +68,39 @@
         let diff = compare(config);
         assert!(diff < 1e-3, "wgpu vs flex logits differ by {diff}");
     }
+
+    #[cfg(all(feature = "rocm", feature = "flex"))]
+    #[test]
+    #[ignore = "requires a ROCm GPU"]
+    fn rocm_reused_buffers_match_flex() {
+        use burn::module::Module;
+
+        fn logits(model: &Llm, device: &Device, batch: usize) -> Vec<f32> {
+            let ids: Vec<i32> = (0..batch * 16)
+                .map(|i| ((37 * i + 11) % 157) as i32)
+                .collect();
+            let input = Tensor::<2, Int>::from_data(TensorData::new(ids, [batch, 16]), device);
+            model.forward(input).into_data().try_to_vec().unwrap()
+        }
+
+        let cpu = Device::flex();
+        let gpu = Device::rocm(0);
+        cpu.seed(47);
+        let model = ModelConfig::new(157, 64, 4, Some(2), 2, 16, 0.0, 0.0).init_model(&cpu);
+        let gpu_model = model.clone().to_device(&gpu);
+
+        // Reuse one stream across shape changes. A broken launch can also return
+        // NaNs, which a max-error reduction alone would silently discard.
+        for batch in [4, 1, 2, 4, 1] {
+            let expected = logits(&model, &cpu, batch);
+            let actual = logits(&gpu_model, &gpu, batch);
+            assert_eq!(actual.len(), batch * 16 * 157);
+            assert_eq!(actual.len(), expected.len());
+            for (i, (x, y)) in actual.iter().zip(&expected).enumerate() {
+                assert!(
+                    (x - y).abs() < 1e-3,
+                    "batch {batch}, logit {i}: ROCm {x}, Flex {y}"
+                );
+            }
+        }
+    }

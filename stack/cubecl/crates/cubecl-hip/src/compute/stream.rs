@@ -8,7 +8,7 @@
 
 use cubecl_core::{
     MemoryConfiguration,
-    ir::MemoryDeviceProperties,
+    ir::{MemoryDeviceProperties, amd::GfxArch},
     server::{BufferBinding, DeviceCaptures, Handle, ServerError},
 };
 use cubecl_server::storage::PINNED_MEMORY_ALIGNMENT;
@@ -71,6 +71,7 @@ pub struct HipStreamBackend {
     mem_config: MemoryConfiguration,
     mem_alignment: usize,
     is_integrated: bool,
+    arch: Option<GfxArch>,
     logger: Arc<ServerLogger>,
     /// The device's captures, which every stream this creates takes its capture state from.
     captures: DeviceCaptures,
@@ -93,7 +94,8 @@ impl EventStreamBackend for HipStreamBackend {
             checked("hipStreamCreateWithFlags", stream_status)?;
             stream
         };
-        let storage = GpuStorage::new(self.mem_alignment);
+        let storage =
+            GpuStorage::for_device(self.mem_alignment, self.is_integrated, self.arch.as_ref());
 
         let memory_management_gpu = MemoryManagement::from_configuration(
             storage,
