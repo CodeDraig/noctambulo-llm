@@ -176,6 +176,10 @@ residuals, loss, master weights, gradient accumulation and AdamW state use
 f32. Checkpoints retain the original f32 format. KV storage is independent.
 The default remains f32.
 
+On the Arc B580, the [prefill and validation change](bf16-convergence.md#greedy-and-arc-follow-up)
+uses an f32 GPU product between the BF16 rounding steps of the SwiGLU
+up-projection for sequences longer than two rows.
+
 The explicit selectors on this machine were `flex`, `vulkan:discrete(0)` and
 `rocm:0`. Verify them with `devices --json` before comparing other machines.
 The BF16 flag checks storage and either arithmetic or matrix acceleration.

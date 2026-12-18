@@ -149,7 +149,7 @@ A separate CLI test used six text prompts on three Flex checkpoints,
 with normal EOS handling. All 18 generations per GPU matched the original
 Flex results, including 310 token IDs extracted before detokenization.
 
-### Remaining Arc boundary case
+### Original Arc boundary case
 
 One saved 1.12M Flex checkpoint illustrates the limit of exact agreement.
 Its first held-out prefix includes an EOS token between two lines of code.
@@ -175,6 +175,57 @@ fifth decision, 36 of 128 BF16 hidden inputs to the output head differed.
 The embedding weights were identical. The results are consistent with
 different accumulation orders near rounding boundaries. A tie rule cannot
 guarantee identical continuations when the sets of maxima differ.
+
+### Greedy and Arc follow-up
+
+The sampler now uses the lowest token ID for an exact greedy tie
+(`--top-k 1`). It leaves other sampling modes unchanged. This alone
+resolved all 108 ROCm continuations. On Arc the fifth decision above
+still differed because only Arc had a tie.
+
+Changing attention products alone left that tie intact. Changing just
+the SwiGLU up-projection during prefill restored Flex's rounded pair
+`2.890625, 2.875` and the five `s` characters. The
+[model](../src/model/layers.rs) now mirrors Flex's BF16 matmul for
+this projection on the B580 SPIR-V device (PCI `8086:e20b`). It rounds
+both inputs to BF16, widens them exactly for an f32 GPU matmul and rounds
+the result back to BF16 before the usual f32 residual path. This can cost
+extra GPU memory and time. All other projections and the training pass
+keep their original kernels.
+
+The change applies to inference and validation sequences longer than
+two rows. Noctámbulo pads one-token decoding to two rows. Applying the
+change there too broke the `let x = Tensor` CLI case at token 31. It
+lowered ID 94 from 4.71875 to 4.6875 while ID 435 stayed at 4.71875.
+Keeping short products native preserved the Flex tie and choice of 94.
+The [hardware regression](../src/model/bf16_tests.rs) also checks a
+synthetic midpoint. Before the change Arc returned −0.462890625. It
+now returns Flex's −0.46484375.
+
+Replaying 336 updates of the 4.79M model on Arc reproduced the hashes
+of all 6,048 dropout masks. The final f32 weights and AdamW moment
+tensors were byte-identical to the original Arc run. Held-out loss
+remained 5.4849. The new validation path changed the recorded best
+validation loss from 5.751521 to 5.751591.
+
+With these changes all **108 of 108** 32-token paths agreed with Flex
+on each GPU. All **310 token IDs** from the 18 CLI generations per GPU
+also matched. The table below counts different first maxima when
+feeding the same input tokens on each backend. All differences now
+involve a tied maximum on at least one side. On the two formerly
+reversed full-forward rows Arc now ties, so the lower ID still differs
+from Flex's unique winner. The maximum absolute difference in mean
+held-out loss across the 27 final checkpoints was 0.00010653 on Arc
+and 0.00008688 on ROCm (rounded up).
+
+| Operation | Positions | Arc different | ROCm different |
+| --- | ---: | ---: | ---: |
+| Greedy | 3,456 | 0 | 0 |
+| Full forward | 110,592 | 120 | 94 |
+| f32 KV | 2,688 | 6 | 4 |
+| f16 KV | 2,688 | 6 | 9 |
+| int8 KV | 2,688 | 4 | 1 |
+| q4 KV | 2,688 | 3 | 2 |
 
 ## ROCm process overlap
 

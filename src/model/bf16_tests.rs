@@ -182,6 +182,43 @@ fn bf16_vulkan_matches_flex() {
     compare(Device::vulkan(burn::tensor::DeviceKind::DiscreteGpu(0)));
 }
 
+#[cfg(feature = "vulkan")]
+#[test]
+#[ignore = "requires an Intel Arc B580 with Vulkan BF16 matrix support"]
+fn bf16_arc_up_projection_matches_flex_at_midpoint() {
+    fn project(device: Device) -> f32 {
+        let mut mlp = super::SwiGluMlpConfig {
+            n_embd: 128,
+            hidden: 512,
+            dropout: 0.2,
+        }
+        .init(&device);
+        // The tiny second term is half an f32 ULP of the first product.
+        // Losing it there leaves an exact BF16 midpoint after the third term.
+        let mut weights = vec![0.0f32; 128 * 512];
+        weights[0] = -0.5;
+        weights[512] = 2.0f32.powi(-25);
+        weights[6 * 512] = 41.0 / 1024.0;
+        mlp.up_proj.weight = Param::initialized(
+            burn::module::ParamId::new(),
+            Tensor::from_data(TensorData::new(weights, [128, 512]), &device),
+        );
+        let mut input = vec![1.0f32; 16 * 128];
+        input[128] += 1.0 / 128.0;
+        let x = Tensor::from_data(TensorData::new(input, [1, 16, 128]), &device);
+        let short = x.clone().slice([0..1, 0..2, 0..128]);
+        let native =
+            super::layers::bf16_matmul(short.clone().reshape([2, 128]), mlp.up_proj.weight.val());
+        assert_eq!(values(mlp.project_up(short, true)), values(native));
+        values(mlp.project_up(x, true))[512]
+    }
+
+    let expected = project(Device::flex());
+    assert_eq!(expected, -0.46484375);
+    let arc = Device::vulkan(burn::tensor::DeviceKind::DiscreteGpu(0));
+    assert_eq!(project(arc), expected);
+}
+
 #[cfg(feature = "rocm")]
 #[test]
 #[ignore = "requires a ROCm GPU"]

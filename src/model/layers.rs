@@ -21,12 +21,20 @@ fn project<const D: usize>(layer: &Linear, x: Tensor<D>, bf16: bool) -> Tensor<D
     if !bf16 {
         return layer.forward(x);
     }
+    project_bf16(layer, x, bf16_matmul)
+}
+
+fn project_bf16<const D: usize>(
+    layer: &Linear,
+    x: Tensor<D>,
+    matmul: impl FnOnce(Tensor<2>, Tensor<2>) -> Tensor<2>,
+) -> Tensor<D> {
     // A single 2D product sums weight gradients over all tokens inside
     // matmul, avoiding a separate BF16 reduction over broadcast batch axes.
     let mut shape = x.dims();
     let [input, output] = layer.weight.dims();
     let rows = shape[..D - 1].iter().product::<usize>();
-    let mut y = bf16_matmul(x.reshape([rows, input]), layer.weight.val());
+    let mut y = matmul(x.reshape([rows, input]), layer.weight.val());
     if let Some(bias) = &layer.bias {
         y = y + bias.val().unsqueeze_dim::<2>(0);
     }
@@ -452,9 +460,31 @@ pub struct SwiGluMlp {
 }
 
 impl SwiGluMlp {
+    pub(super) fn project_up(&self, x: Tensor<3>, bf16: bool) -> Tensor<3> {
+        // Llm pads single-token decoding to two rows. Keep that short
+        // product native: widening it can itself perturb a tied winner.
+        #[cfg(feature = "vulkan")]
+        if bf16 && x.dims()[1] > 2 {
+            let device = x.device();
+            // On Arc B580 (8086:e20b), the cooperative matrix reduction can
+            // cross a BF16 midpoint here and change the subsequent KV cache.
+            // Match Flex's f32 accumulation in inference while preserving both
+            // BF16 rounding boundaries and the native training path.
+            if (!device.is_autodiff() || !self.mlp_dropout.training.is_enabled())
+                && device.identity().is_some_and(|id| id.fingerprint == "spirv_32902_57867")
+            {
+                return project_bf16(&self.up_proj, x, |lhs, rhs| {
+                    let widen = |t: Tensor<2>| t.cast(FloatDType::BF16).cast(FloatDType::F32);
+                    widen(lhs).matmul(widen(rhs)).cast(FloatDType::BF16).cast(FloatDType::F32)
+                });
+            }
+        }
+        project(&self.up_proj, x, bf16)
+    }
+
     pub fn forward(&self, x: Tensor<3>, bf16: bool) -> Tensor<3> {
         let gate = burn::tensor::activation::silu(project(&self.gate_proj, x.clone(), bf16));
-        let up = project(&self.up_proj, x, bf16);
+        let up = self.project_up(x, bf16);
         let out = project(&self.down_proj, gate * up, bf16);
         self.mlp_dropout.forward(out)
     }
