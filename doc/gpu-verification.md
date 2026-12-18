@@ -290,17 +290,18 @@ weights. The largest absolute difference across those cache runs was
 0.00390625. An isolated check of 51,200 f32-to-f16 casts on each device
 found no conversion errors.
 
-These measurements bound the tested cases. They do not establish bitwise
-agreement across devices, convergence on long runs, stochastic equivalence
-with dropout, or accuracy on larger models.
+These measurements cover the small deterministic fixture. The
+[convergence and inference follow-up](bf16-convergence.md) covers larger
+models, up to 896 updates, native dropout and matched dropout masks.
 
 ### Reproduce the checks
 
 The [regression tests](../src/model/bf16_tests.rs) start from a seeded Flex
 model, check every parameter gradient and run one AdamW update with weight
 decay disabled. They compare logits, loss, gradients, updates and cached
-decode. The two hardware tests are opt-in. The following commands include
-them on the selectors used here.
+decode. Additional tests check the three dropout sites and validation
+mode. The hardware tests are opt-in. The following commands include them
+on the selectors used here.
 
 ```sh
 cargo build --release --locked --features rocm
