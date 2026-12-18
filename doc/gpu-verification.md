@@ -299,6 +299,8 @@ found no conversion errors.
 These measurements cover the small deterministic fixture. The
 [convergence and inference follow-up](bf16-convergence.md) covers larger
 models, up to 896 updates, native dropout and matched dropout masks.
+The [Arc B580 benchmarks](arc-bf16-benchmarks.md) compare 25M, 100M and
+350M models with Flex and document the VRAM and gradient clipping fixes.
 
 ### Reproduce the checks
 
