@@ -151,6 +151,7 @@ pub fn print_warning(msg: &str) {
 #[allow(clippy::too_many_arguments)]
 pub fn print_training_header(
     config: &ModelConfig,
+    backend: &str,
     num_sequences: usize,
     token_count: usize,
     epochs: usize,
@@ -241,7 +242,7 @@ pub fn print_training_header(
         "Optimizer",
         &format!("AdamW │ LR: {:.2e} → cosine │ WD: 0.1", lr),
     );
-    labeled_row("Backend", "WGPU (auto)");
+    labeled_row("Backend", backend);
 
     box_bot();
     println!();

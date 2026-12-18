@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
+use burn::backend::{Backend, Dispatch};
 use burn::grad_clipping::GradientClipping;
 use burn::module::Module;
 use burn::optim::{AdamWConfig, GradientsAccumulator, GradientsParams};
@@ -297,6 +298,7 @@ pub fn train_with_events(
 
     tui::print_training_header(
         &model_config,
+        &Dispatch::name(device.clone().inner().as_dispatch()),
         train_dataset.len(),
         train_dataset.tokens.len(),
         epochs,
