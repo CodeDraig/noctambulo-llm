@@ -271,10 +271,7 @@ fn run_generate(
     let tokenizer = crate::data::resolve_tokenizer(Some(model_dir.as_path()))
         .map_err(|e| format!("tokenizer not found: {e}"))?;
 
-    let device = match s.device_selector.as_deref() {
-        Some(selector) => crate::backend::device_from_selector_or_default(selector),
-        None => crate::backend::default_device(),
-    };
+    let device = crate::backend::compute_device(s.device_selector.as_deref(), s.dtype)?;
     run_generate_backend(config, weights_path, tokenizer, s, eviction, device, stream, tx)
 }
 
@@ -290,11 +287,9 @@ fn run_generate_backend(
     tx: Option<tokio::sync::mpsc::Sender<String>>,
 ) -> Result<String, String> {
     let model: crate::model::Llm = config.init_model(&device);
-    let mut model = crate::storage::load_module(model, &weights_path)
+    let model = crate::storage::load_module(model, &weights_path)
         .map_err(|e| format!("failed to load weights: {e}"))?;
-    if s.dtype == crate::config::DType::F16 {
-        model = model.cast_compute_dtype(burn::tensor::FloatDType::F16);
-    }
+    let model = model.with_compute_dtype(s.dtype, &device)?;
 
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

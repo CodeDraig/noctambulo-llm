@@ -120,7 +120,7 @@ fn remote_devices_for(node: &RemoteNode) -> Result<Vec<DeviceChoice>, String> {
             vram_bytes: None,
             supports_f32: supports(device, FloatDType::F32),
             supports_f16: supports(device, FloatDType::F16),
-            supports_bf16: supports(device, FloatDType::BF16),
+            supports_bf16: supports_bf16_matmul(device),
             remote: true,
             selectable: true,
         });
@@ -205,9 +205,42 @@ pub fn default_device() -> Device {
     auto_device()
 }
 
-/// Default device with autodiff enabled (training).
-pub fn training_device() -> Device {
-    default_device().autodiff()
+/// BF16 must run on the selected backend. Falling back on a bad selector
+/// could silently use Vulkan when a ROCm build or device was requested.
+pub fn compute_device(selector: Option<&str>, dtype: crate::config::DType) -> Result<Device, String> {
+    if dtype != crate::config::DType::BF16 {
+        return Ok(selector.map_or_else(default_device, device_from_selector_or_default));
+    }
+    let requested = selector.or_else(|| REQUESTED_SELECTOR.get().map(String::as_str));
+    let Some(requested) = requested else {
+        return Ok(default_device());
+    };
+    let selected = resolve_device_with_token(requested, remote_token().as_deref())?;
+    if selected.backend == "WebGPU" {
+        return Err("BF16 matrix products are unavailable on WebGPU/WGSL".into());
+    }
+    #[cfg(feature = "rocm")]
+    if selected.backend == "ROCm"
+        && !Device::enumerate(burn::tensor::DeviceType::Rocm)
+            .into_iter()
+            .any(|device| device == selected.device)
+    {
+        return Err(format!("Unavailable ROCm device '{}'", selected.selector));
+    }
+    #[cfg(feature = "vulkan")]
+    if selected.selector.starts_with("vulkan:")
+        && !Device::enumerate(burn::tensor::DeviceType::Vulkan)
+            .into_iter()
+            .any(|device| device == selected.device)
+    {
+        return Err(format!("Unavailable Vulkan device '{}'", selected.selector));
+    }
+    if selector.is_none() {
+        DEFAULT_LABEL
+            .set(format!("{} ({})", selected.backend, selected.selector))
+            .ok();
+    }
+    Ok(selected.device)
 }
 
 /// CPU-only device: deterministic tests and GPU-free model conversion.
@@ -718,7 +751,16 @@ pub fn local_devices() -> Vec<DeviceChoice> {
     out.push(synthetic("CUDA (device 0)", "CUDA", "GPU", "cuda:0"));
 
     #[cfg(feature = "rocm")]
-    out.push(synthetic("ROCm (device 0)", "ROCm", "GPU", "rocm:0"));
+    {
+        let mut rocm = synthetic("ROCm (device 0)", "ROCm", "GPU", "rocm:0");
+        if let Some(device) = Device::enumerate(burn::tensor::DeviceType::Rocm)
+            .into_iter()
+            .next()
+        {
+            rocm.supports_bf16 = supports_bf16_matmul(&device);
+        }
+        out.push(rocm);
+    }
 
     #[cfg(feature = "cpu")]
     out.push(synthetic("CPU (CubeCL)", "CubeCL CPU", "CPU", "cpu"));
@@ -737,13 +779,23 @@ pub fn local_devices() -> Vec<DeviceChoice> {
             vram_bytes: None,
             supports_f32: supports(&device, FloatDType::F32),
             supports_f16: supports(&device, FloatDType::F16),
-            supports_bf16: supports(&device, FloatDType::BF16),
+            supports_bf16: supports_bf16_matmul(&device),
             remote: false,
             selectable: true,
         });
     }
 
     out
+}
+
+/// Some Vulkan devices support BF16 storage and cooperative matrices
+/// without supporting BF16 elementwise operations.
+pub fn supports_bf16_matmul(device: &Device) -> bool {
+    use burn::backend::{Backend, DTypeUsage, Dispatch};
+
+    let usage = Dispatch::dtype_usage(device.as_dispatch(), burn::tensor::DType::BF16);
+    usage.contains(DTypeUsage::Storage)
+        && (usage.contains(DTypeUsage::Arithmetic) || usage.contains(DTypeUsage::Accelerated))
 }
 
 fn supports(device: &Device, dtype: FloatDType) -> bool {
@@ -833,6 +885,11 @@ fn wgpu_choices() -> Vec<DeviceChoice> {
             }
         }
 
+        // wgpu's portable features do not expose Vulkan cooperative matrix
+        // types. Query Burn for the same adapter selected by the CLI.
+        let supports_bf16 = info.backend == wgpu::Backend::Vulkan
+            && vram_bytes.is_some()
+            && device_from_selector(&selector).is_ok_and(|device| supports_bf16_matmul(&device));
         out.push(DeviceChoice {
             name: info.name.clone(),
             backend: backend_name.into(),
@@ -844,7 +901,7 @@ fn wgpu_choices() -> Vec<DeviceChoice> {
             vram_bytes,
             supports_f32: true,
             supports_f16: true,
-            supports_bf16: false,
+            supports_bf16,
             remote: false,
             selectable: true,
         });
@@ -855,6 +912,13 @@ fn wgpu_choices() -> Vec<DeviceChoice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bf16_rejects_invalid_selectors_and_webgpu_before_opening_a_device() {
+        use crate::config::DType;
+        assert!(compute_device(Some("rocm:bad"), DType::BF16).is_err());
+        assert!(compute_device(Some("webgpu"), DType::BF16).is_err());
+    }
 
     #[test]
     fn parses_portable_selectors() {

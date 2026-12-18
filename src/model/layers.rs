@@ -2,11 +2,37 @@
 
 use burn::module::{Module, Param, ParamId};
 use burn::nn::{Dropout, DropoutConfig, Linear, LinearConfig};
-use burn::tensor::{Bool, DType, Device, Int, Tensor};
+use burn::tensor::{Bool, DType, Device, FloatDType, Int, Tensor};
 
 use crate::config::RopeScalingKind;
 
 use super::rope::{rope_cos_sin, rope_cos_sin_at, rope_spec};
+
+/// BF16 is confined to matrix products. SPIR-V supports BF16 operands on
+/// matrix hardware without supporting general BF16 arithmetic. The casts are
+/// part of the autodiff graph, so gradients accumulate on f32 parameters.
+pub(super) fn bf16_matmul<const D: usize>(lhs: Tensor<D>, rhs: Tensor<D>) -> Tensor<D> {
+    let result = lhs.cast(FloatDType::BF16).matmul(rhs.cast(FloatDType::BF16));
+    debug_assert_eq!(result.dtype(), DType::BF16);
+    result.cast(FloatDType::F32)
+}
+
+fn project<const D: usize>(layer: &Linear, x: Tensor<D>, bf16: bool) -> Tensor<D> {
+    if !bf16 {
+        return layer.forward(x);
+    }
+    // A single 2D product sums weight gradients over all tokens inside
+    // matmul, avoiding a separate BF16 reduction over broadcast batch axes.
+    let mut shape = x.dims();
+    let [input, output] = layer.weight.dims();
+    let rows = shape[..D - 1].iter().product::<usize>();
+    let mut y = bf16_matmul(x.reshape([rows, input]), layer.weight.val());
+    if let Some(bias) = &layer.bias {
+        y = y + bias.val().unsqueeze_dim::<2>(0);
+    }
+    shape[D - 1] = output;
+    y.reshape(shape)
+}
 
 #[derive(Module, Debug)]
 pub struct RmsNorm {
@@ -124,12 +150,10 @@ impl CausalSelfAttention {
 
     /// Query projection + RoPE for the absolute positions
     /// `start_pos..start_pos + seq_len`.
-    pub fn query(&self, x: Tensor<3>, start_pos: usize) -> Tensor<4> {
+    pub fn query(&self, x: Tensor<3>, start_pos: usize, bf16: bool) -> Tensor<4> {
         let [batch_size, seq_len, n_embd] = x.dims();
         let head_size = n_embd / self.n_head;
-        let q = self
-            .q_proj
-            .forward(x)
+        let q = project(&self.q_proj, x, bf16)
             .reshape([batch_size, seq_len, self.n_head, head_size])
             .swap_dims(1, 2);
         let device = q.device();
@@ -155,6 +179,7 @@ impl CausalSelfAttention {
         col_pos: Tensor<1, Int>,
         keep_old: Option<Tensor<2, Bool>>,
         collect_mass: bool,
+        bf16: bool,
     ) -> (Tensor<3>, Option<Tensor<1>>) {
         let [batch_size, _, seq_len, _] = q_embed.dims();
         let head_size = self.n_embd / self.n_head;
@@ -165,7 +190,10 @@ impl CausalSelfAttention {
 
         let k_t = k_repeat.swap_dims(2, 3);
         let scale = 1.0 / (head_size as f64).sqrt();
-        let mut scores = q_embed.matmul(k_t) * scale;
+        let product = |a: Tensor<4>, b: Tensor<4>| {
+            if bf16 { bf16_matmul(a, b) } else { a.matmul(b) }
+        };
+        let mut scores = product(q_embed, k_t) * scale;
 
         if self.attn_softcap > 0.0 {
             let cap = self.attn_softcap as f64;
@@ -192,10 +220,10 @@ impl CausalSelfAttention {
             None
         };
         let attn_probs = self.attn_dropout.forward(attn_probs);
-        let out = attn_probs.matmul(v_repeat);
+        let out = product(attn_probs, v_repeat);
 
         let out = out.swap_dims(1, 2).reshape([batch_size, seq_len, self.n_embd]);
-        (self.resid_dropout.forward(self.out_proj.forward(out)), mass)
+        (self.resid_dropout.forward(project(&self.out_proj, out, bf16)), mass)
     }
 }
 
@@ -214,17 +242,13 @@ pub struct KvProj {
 impl KvProj {
     /// Project and RoPE-rotate K (V stays unrotated) for the absolute
     /// positions `start_pos..start_pos + seq_len`.
-    pub fn forward(&self, x: Tensor<3>, start_pos: usize) -> (Tensor<4>, Tensor<4>) {
+    pub fn forward(&self, x: Tensor<3>, start_pos: usize, bf16: bool) -> (Tensor<4>, Tensor<4>) {
         let [batch_size, seq_len, n_embd] = x.dims();
         let head_size = n_embd / self.n_head;
-        let k = self
-            .k_proj
-            .forward(x.clone())
+        let k = project(&self.k_proj, x.clone(), bf16)
             .reshape([batch_size, seq_len, self.n_kv_head, head_size])
             .swap_dims(1, 2);
-        let v = self
-            .v_proj
-            .forward(x)
+        let v = project(&self.v_proj, x, bf16)
             .reshape([batch_size, seq_len, self.n_kv_head, head_size])
             .swap_dims(1, 2);
         let device = k.device();
@@ -258,30 +282,30 @@ pub struct MlaProj {
 impl MlaProj {
     /// Compress `x` into the latent that is written to the cache:
     /// `[batch, 1, seq, d_latent]`.
-    pub fn compress(&self, x: Tensor<3>) -> Tensor<4> {
+    pub fn compress(&self, x: Tensor<3>, bf16: bool) -> Tensor<4> {
         let [batch, seq, _] = x.dims();
-        self.kv_down
-            .forward(x)
+        project(&self.kv_down, x, bf16)
             .reshape([batch, seq, 1, self.d_latent])
             .swap_dims(1, 2)
     }
 
     /// Expand cached latents `[batch, 1, n, d_latent]` into RoPE-rotated K and
     /// V `[batch, n_kv_head, n, head_dim]` at the given absolute positions.
-    pub fn expand(&self, latents: Tensor<4>, positions: &[i32]) -> (Tensor<4>, Tensor<4>) {
+    pub fn expand(
+        &self,
+        latents: Tensor<4>,
+        positions: &[i32],
+        bf16: bool,
+    ) -> (Tensor<4>, Tensor<4>) {
         let [batch, _, n, _] = latents.dims();
         let head_dim = self.n_embd / self.n_head;
         let device = latents.device();
 
-        let k = self
-            .k_up
-            .forward(latents.clone())
+        let k = project(&self.k_up, latents.clone(), bf16)
             .reshape([batch, 1, n, self.n_kv_head, head_dim])
             .swap_dims(1, 3)
             .reshape([batch, self.n_kv_head, n, head_dim]);
-        let v = self
-            .v_up
-            .forward(latents)
+        let v = project(&self.v_up, latents, bf16)
             .reshape([batch, 1, n, self.n_kv_head, head_dim])
             .swap_dims(1, 3)
             .reshape([batch, self.n_kv_head, n, head_dim]);
@@ -425,10 +449,10 @@ pub struct SwiGluMlp {
 }
 
 impl SwiGluMlp {
-    pub fn forward(&self, x: Tensor<3>) -> Tensor<3> {
-        let gate = burn::tensor::activation::silu(self.gate_proj.forward(x.clone()));
-        let up = self.up_proj.forward(x);
-        let out = self.down_proj.forward(gate * up);
+    pub fn forward(&self, x: Tensor<3>, bf16: bool) -> Tensor<3> {
+        let gate = burn::tensor::activation::silu(project(&self.gate_proj, x.clone(), bf16));
+        let up = project(&self.up_proj, x, bf16);
+        let out = project(&self.down_proj, gate * up, bf16);
         self.mlp_dropout.forward(out)
     }
 }
@@ -482,15 +506,16 @@ impl Block {
         col_pos: Tensor<1, Int>,
         keep_old: Option<Tensor<2, Bool>>,
         collect_mass: bool,
+        bf16: bool,
     ) -> (Tensor<3>, Option<Tensor<1>>) {
         let ln = self.input_layernorm.forward(x.clone());
-        let q = self.attn.query(ln, start_pos);
+        let q = self.attn.query(ln, start_pos, bf16);
         let (attn_out, mass) =
             self.attn
-                .attend(q, k_full, v_full, row_pos, col_pos, keep_old, collect_mass);
+                .attend(q, k_full, v_full, row_pos, col_pos, keep_old, collect_mass, bf16);
         let x = x + attn_out;
         (
-            x.clone() + self.mlp.forward(self.post_attention_layernorm.forward(x)),
+            x.clone() + self.mlp.forward(self.post_attention_layernorm.forward(x), bf16),
             mass,
         )
     }

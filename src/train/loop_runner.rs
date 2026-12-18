@@ -46,6 +46,7 @@ pub fn train(
     save_dir: Option<&Path>,
     resume_path: Option<&Path>,
     device: &Device,
+    dtype: crate::config::DType,
     output_dir: &str,
     early_stop_patience: usize,
     loss_opts: LossOptions,
@@ -99,7 +100,7 @@ pub fn train(
     let result = train_with_events(
         dataset_path, raw_text, dataset_sources, model_config, tokenizer, epochs, batch_size, lr,
         custom_step, max_tokens, val_split, grad_accum_steps, seq_warmup_steps,
-        save_dir, resume_path, device, output_dir, early_stop_patience,
+        save_dir, resume_path, device, dtype, output_dir, early_stop_patience,
         loss_opts, &tx, &cancel_thread, None,
     );
 
@@ -126,6 +127,7 @@ pub fn train_with_events(
     save_dir: Option<&Path>,
     resume_path: Option<&Path>,
     device: &Device,
+    dtype: crate::config::DType,
     output_dir: &str,
     early_stop_patience: usize,
     loss_opts: LossOptions,
@@ -198,7 +200,9 @@ pub fn train_with_events(
 
     tui::print_info("Initializing model architecture on the compute device...");
     let mut model = model_config.init_model(device).train();
-    if model.embed_tokens.weight.val().dtype() == burn::tensor::DType::F16 {
+    if dtype == crate::config::DType::F16
+        || model.embed_tokens.weight.val().dtype() == burn::tensor::DType::F16
+    {
         return Err(
             "f16 training is not supported: AdamW moment estimates underflow in \
              f16 (the first update explodes and the model stops learning). \
@@ -221,6 +225,8 @@ pub fn train_with_events(
             .train();
         emit_log(tx, "Successfully loaded checkpoint weights!");
     }
+
+    model = model.with_compute_dtype(dtype, device)?;
 
     // AdamW's built-in decoupled weight decay. A previous ModuleMapper-based
     // implementation (rank >= 2 only) froze every mapped parameter: the mapped

@@ -271,6 +271,7 @@ use crate::storage;
             save_dir,
             Some(resume),
             &train_device,
+            crate::config::DType::F32,
             output_dir.to_str().unwrap(),
             0,
             LossOptions::default(),
@@ -320,6 +321,7 @@ use crate::storage;
             None,
             Some(resume),
             &train_device,
+            crate::config::DType::F32,
             output_dir.to_str().unwrap(),
             0,
             LossOptions::default(),
@@ -662,7 +664,7 @@ use crate::storage;
             let device = Device::flex().autodiff();
             train_with_events(
                 None, Some(&corpus), None, config, &tokenizer, 4, 1, 0.1, None, Some(72), 0.0, 1, 0,
-                None, Some(&init), &device, out.to_str().unwrap(), 0, LossOptions::default(),
+                None, Some(&init), &device, crate::config::DType::F32, out.to_str().unwrap(), 0, LossOptions::default(),
                 &tx, &cancel, None,
             )
             .expect("training run failed");

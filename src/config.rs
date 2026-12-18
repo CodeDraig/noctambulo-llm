@@ -1,13 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-/// Compute precision used for training. Records are always serialized with
-/// `FullPrecisionSettings` (f32), so a model trained in f16 can be loaded and
-/// exported by the f32 inference path without conversion steps.
+/// Compute precision. BF16 uses f32 master weights and optimizer state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DType {
     #[default]
     F32,
     F16,
+    BF16,
 }
 
 impl DType {
@@ -15,11 +14,8 @@ impl DType {
         match name.trim().to_ascii_lowercase().as_str() {
             "f32" | "fp32" | "float32" => Ok(Self::F32),
             "f16" | "fp16" | "half" => Ok(Self::F16),
-            // WGSL has no bf16 type; cubecl panics deep in the shader compiler.
-            "bf16" | "bfloat16" => Err(
-                "bf16 is not supported by the WGPU/WGSL backend; use f16 (or f32)".into(),
-            ),
-            other => Err(format!("Unknown dtype '{other}'. Available: f32, f16")),
+            "bf16" | "bfloat16" => Ok(Self::BF16),
+            other => Err(format!("Unknown dtype '{other}'. Available: f32, f16, bf16")),
         }
     }
 
@@ -27,6 +23,7 @@ impl DType {
         match self {
             Self::F32 => "f32",
             Self::F16 => "f16",
+            Self::BF16 => "bf16",
         }
     }
 }
@@ -410,9 +407,8 @@ mod tests {
         assert_eq!(DType::default(), DType::F32);
         assert_eq!(DType::F16.as_str(), "f16");
         assert!(DType::parse("int8").is_err());
-        // bf16 has no WGSL support: reject with a helpful message.
-        let err = DType::parse("bfloat16").unwrap_err();
-        assert!(err.contains("bf16 is not supported"), "{err}");
+        assert_eq!(DType::parse("BF16").unwrap(), DType::BF16);
+        assert_eq!(DType::parse("bfloat16").unwrap().as_str(), "bf16");
     }
 
     #[test]

@@ -43,13 +43,6 @@ pub struct TrainParams {
     pub z_loss: f32,
 }
 
-/// Parse a device selector (`vulkan:integrated(0)`, `flex`, `remote://id#0`,
-/// ...). Unknown selectors fall back to the automatic backend so a stale
-/// frontend can never crash the worker.
-fn parse_device(selector: &str) -> burn::tensor::Device {
-    crate::backend::device_from_selector_or_default(selector)
-}
-
 /// Shared handle for the currently running job, used to request a graceful stop
 /// or pause/resume.
 pub struct JobHandle {
@@ -257,7 +250,13 @@ pub fn launch_job(state: &Arc<ServerState>, registry: &Arc<JobRegistry>, params:
                 ts: start_unix(),
             });
         }
-        let device = parse_device(&params.device);
+        let device = match crate::backend::compute_device(Some(&params.device), params.dtype) {
+            Ok(device) => device,
+            Err(reason) => {
+                let _ = tx.send(TrainingEvent::Stopped { reason, epoch: 0, batch: 0 });
+                return;
+            }
+        };
         let _ = tx.send(TrainingEvent::LogEvent {
             line: format!("Compute precision: {}", params.dtype.as_str()),
             ts: start_unix(),
@@ -291,6 +290,7 @@ pub fn launch_job(state: &Arc<ServerState>, registry: &Arc<JobRegistry>, params:
             params.save_dir.as_deref(),
             params.resume.as_deref(),
             &train_device,
+            params.dtype,
             &params.output_dir,
             params.early_stop_patience,
             crate::train::LossOptions {
@@ -371,7 +371,9 @@ fn _tick() {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    fn parse_device(selector: &str) -> burn::tensor::Device {
+        crate::backend::compute_device(Some(selector), crate::config::DType::F32).unwrap()
+    }
 
     fn expected_auto_device() -> burn::tensor::Device {
         #[cfg(feature = "cuda")]

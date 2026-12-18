@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use train::{run_eval, train};
 
-use burn::tensor::{Device, FloatDType};
+use burn::tensor::Device;
 
 const DEFAULT_CORPUS: &str = "\
 Rust is a multi-paradigm, general-purpose programming language. \
@@ -273,6 +273,9 @@ struct PrepareDatasetArgs {
 
 #[derive(Args)]
 struct EvalArgs {
+    /// Compute precision for evaluation (f32, bf16, f16)
+    #[arg(long, default_value = "f32")]
+    dtype: String,
     /// Model output directory containing config.json and model_weights.bpk
     #[arg(long, default_value = "model_output")]
     model_dir: String,
@@ -325,10 +328,8 @@ struct TrainArgs {
     /// Explicit --n-embd/--n-head/--n-kv-head/--n-layer/--n-ctx override it.
     #[arg(long)]
     preset: Option<String>,
-    /// Compute precision. Only f32 is trainable: AdamW moment estimates
-    /// underflow in f16 (the first update explodes and the model stops
-    /// learning), so f16 is rejected with a clear error. bf16 is also
-    /// rejected by the WGPU backend. Records are always stored as f32.
+    /// Compute precision (f32 or bf16). BF16 uses f32 master weights,
+    /// loss and optimizer state. Checkpoints are always f32.
     #[arg(long, default_value = "f32")]
     dtype: String,
     /// Batch size
@@ -447,8 +448,7 @@ struct GenerateArgs {
     /// Repetition penalty (1.6 prevents token loops in trained SLMs)
     #[arg(long, default_value_t = 1.6)]
     rep_penalty: f32,
-    /// Compute precision: f32 (default) or f16 (faster on supported GPUs, but
-    /// half-precision logits can flip tokens on weakly trained models)
+    /// Compute precision (f32, bf16, f16). Reduced precision can change token choices.
     #[arg(long, default_value = "f32")]
     dtype: String,
     /// KV cache precision: f32 (default), f16 (halves memory; the backend must
@@ -538,8 +538,7 @@ struct ImportHfArgs {
     force: bool,
 }
 
-/// Load a checkpoint and run greedy/sampled generation on any backend, so the
-/// CLI dispatches f32 and f16 compute identically.
+/// Load a checkpoint and run greedy/sampled generation on any backend.
 #[allow(clippy::too_many_arguments)]
 fn run_generate(
     model_config: &ModelConfig,
@@ -553,11 +552,9 @@ fn run_generate(
     seed: u64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let model: Llm = model_config.init_model(device);
-    let mut model = storage::load_module(model, weights_path)
+    let model = storage::load_module(model, weights_path)
         .map_err(|e| format!("Failed to load weights: {e}"))?;
-    if compute_dtype == DType::F16 {
-        model = model.cast_compute_dtype(FloatDType::F16);
-    }
+    let model = model.with_compute_dtype(compute_dtype, device)?;
 
     let result = generate(
         &model,
@@ -945,7 +942,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         .into(),
                 );
             }
-            let train_device = backend::training_device();
+            let train_device = backend::compute_device(None, dtype)?.autodiff();
             tui::print_info(&format!("Backend: {}", backend::backend_label()));
             train(
                 dataset_path_buf.as_deref(),
@@ -964,6 +961,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 save_dir_buf.as_deref(),
                 resume_path_buf.as_deref(),
                 &train_device,
+                dtype,
                 output_dir,
                 args.early_stop_patience,
                 train::LossOptions {
@@ -1010,7 +1008,10 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 None
             };
 
-            let device = backend::default_device();
+            let dtype = DType::parse(&args.dtype)?;
+            let device = backend::compute_device(None, dtype)?;
+            tui::print_info(&format!("Compute precision: {}", dtype.as_str()));
+            tui::print_info(&format!("Backend: {}", backend::backend_label()));
             run_eval(
                 Path::new(&args.model_dir),
                 &dataset_path,
@@ -1020,6 +1021,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 args.eval_batches,
                 args.max_tokens,
                 &device,
+                dtype,
                 rope_override,
                 args.dense,
             )?;
@@ -1051,8 +1053,8 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
             let tokenizer = data::resolve_tokenizer(Some(Path::new(&args.model_dir)))?;
 
-            let device = backend::default_device();
             let dtype = DType::parse(&args.dtype)?;
+            let device = backend::compute_device(None, dtype)?;
             tui::print_info(&format!("Compute precision: {}", dtype.as_str()));
             tui::print_info(&format!("Backend: {}", backend::backend_label()));
             let seed = args.seed.unwrap_or_else(|| {

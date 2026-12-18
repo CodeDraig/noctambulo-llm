@@ -36,7 +36,7 @@ pub fn evaluate_dataset(
         let indices: Vec<usize> = (start..end).collect();
 
         let (inputs, targets) = dataset.get_batch(&indices, model.n_ctx, device);
-        let logits = model.forward(inputs);
+        let logits = model.forward(inputs).cast(burn::tensor::FloatDType::F32);
         let [b, t, v] = logits.dims();
 
         let logits_flat = logits.reshape([b * t, v]);
@@ -80,6 +80,7 @@ pub fn run_eval(
     eval_batches: usize,
     max_tokens: usize,
     device: &Device,
+    dtype: crate::config::DType,
     rope_override: Option<(crate::config::RopeScalingKind, f32)>,
     dense: bool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -130,6 +131,7 @@ pub fn run_eval(
         model
     };
 
+    let model = model.with_compute_dtype(dtype, device)?;
     let token_limit = if max_tokens == 0 { None } else { Some(max_tokens) };
     let dataset = TextDataset::from_file(dataset_path, tokenizer, config.n_ctx, None, token_limit)?;
     let batch_limit = if eval_batches == 0 { "all".to_string() } else { eval_batches.to_string() };

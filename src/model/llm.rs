@@ -4,7 +4,7 @@ use burn::module::{Module, ModuleMapper, Param, ParamId};
 use burn::nn::Embedding;
 use burn::tensor::{DType, Device, FloatDType, Int, Tensor};
 
-use crate::config::ModelConfig;
+use crate::config::{DType as ComputeDType, ModelConfig};
 
 use super::cache::{
     KvCache, cache_col_positions, cache_positions_i32, cache_write, cache_write_latent,
@@ -25,6 +25,8 @@ impl ModuleMapper for CastFloatDtype {
 
 #[derive(Module, Debug)]
 pub struct Llm {
+    /// Runtime compute policy. Master parameters and checkpoints stay f32.
+    bf16_matmul: bool,
     pub embed_tokens: Embedding,
     /// One K/V projection per sharing group (`ceil(n_layer / kv_share_group)`).
     /// Empty when MLA is enabled.
@@ -80,10 +82,37 @@ impl Llm {
         layer / self.kv_share_group.max(1)
     }
 
-    /// Casts every float parameter to `dtype` for f16 inference. Records are
-    /// stored in f32, so this only happens in memory after loading.
-    pub fn cast_compute_dtype(self, dtype: FloatDType) -> Self {
-        self.map(&mut CastFloatDtype(dtype))
+    /// Select compute precision on a freshly initialized or loaded f32 model.
+    pub fn with_compute_dtype(
+        mut self,
+        dtype: ComputeDType,
+        device: &Device,
+    ) -> Result<Self, String> {
+        match dtype {
+            ComputeDType::F32 => {}
+            ComputeDType::F16 => self = self.map(&mut CastFloatDtype(FloatDType::F16)),
+            ComputeDType::BF16 => {
+                if !crate::backend::supports_bf16_matmul(device) {
+                    return Err(format!("BF16 matrix products are unavailable on {device:?}"));
+                }
+                self.bf16_matmul = true;
+            }
+        }
+        Ok(self)
+    }
+
+    fn logits(&self, x: Tensor<3>) -> Tensor<3> {
+        let x = self.norm.forward(x);
+        // Tied embeddings also receive f32 gradients from the lookup path.
+        let weight = self.embed_tokens.weight.val().transpose();
+        if self.bf16_matmul {
+            let [batch, seq, width] = x.dims();
+            let vocab = weight.dims()[1];
+            super::layers::bf16_matmul(x.reshape([batch * seq, width]), weight)
+                .reshape([batch, seq, vocab])
+        } else {
+            x.matmul(weight.unsqueeze_dim::<3>(0))
+        }
     }
 
     /// Preallocated caches (one per K/V group) sized to `capacity` positions.
@@ -154,10 +183,10 @@ impl Llm {
             if i % group == 0 {
                 let ln = block.input_layernorm.forward(x.clone());
                 group_kv = Some(if self.use_mla() {
-                    let latent = self.mla[self.group_of(i)].compress(ln);
-                    self.mla[self.group_of(i)].expand(latent, &positions)
+                    let latent = self.mla[self.group_of(i)].compress(ln, self.bf16_matmul);
+                    self.mla[self.group_of(i)].expand(latent, &positions, self.bf16_matmul)
                 } else {
-                    self.kv[self.group_of(i)].forward(ln, 0)
+                    self.kv[self.group_of(i)].forward(ln, 0, self.bf16_matmul)
                 });
             }
             let (k, v) = group_kv.as_ref().expect("group leader computed K/V");
@@ -170,14 +199,12 @@ impl Llm {
                 col_pos.clone(),
                 keep_old.clone(),
                 false,
+                self.bf16_matmul,
             );
             x = x_new;
         }
 
-        let x = self.norm.forward(x);
-        // Qwen Weight Tying: tie_word_embeddings = true
-        let weight = self.embed_tokens.weight.val().transpose().unsqueeze_dim::<3>(0);
-        x.matmul(weight)
+        self.logits(x)
     }
 
     /// Forward pass with a KV cache. A single-token input is padded to two
@@ -215,7 +242,7 @@ impl Llm {
         );
         let group = self.kv_share_group.max(1);
         // Cache rows may be stored in f32/f16 or dequantized to f32; attention
-        // always runs in the compute dtype (the embedding output dtype).
+        // takes the residual dtype and casts at the matrix boundary.
         let compute_dtype = tok_emb.dtype();
 
         let mut x = tok_emb;
@@ -224,7 +251,7 @@ impl Llm {
             if i % group == 0 {
                 let ln = block.input_layernorm.forward(x.clone());
                 if self.use_mla() {
-                    let latent = self.mla[g].compress(ln);
+                    let latent = self.mla[g].compress(ln, self.bf16_matmul);
                     let latent = latent.slice([
                         0..1,
                         0..1,
@@ -235,7 +262,7 @@ impl Llm {
                 } else {
                     let kv = &self.kv[g];
                     let head_dim = kv.n_embd / kv.n_head;
-                    let (k, v) = kv.forward(ln, start_pos);
+                    let (k, v) = kv.forward(ln, start_pos, self.bf16_matmul);
                     let k = k.slice([0..1, 0..kv.n_kv_head, 0..cache_rows, 0..head_dim]);
                     let v = v.slice([0..1, 0..kv.n_kv_head, 0..cache_rows, 0..head_dim]);
                     cache_write(&mut caches[g], k, v, start_pos, block.attn.sink_tokens);
@@ -259,7 +286,7 @@ impl Llm {
                     latent
                 };
                 let positions = cache_positions_i32(cache);
-                self.mla[g].expand(latent, &positions)
+                self.mla[g].expand(latent, &positions, self.bf16_matmul)
             } else if cache.dtype.is_quantized() {
                 let kv = &self.kv[g];
                 let head_dim = kv.n_embd / kv.n_head;
@@ -307,6 +334,7 @@ impl Llm {
                 col_pos,
                 None,
                 want_mass,
+                self.bf16_matmul,
             );
             x = x_new;
             if let Some(mass) = mass {
@@ -315,10 +343,7 @@ impl Llm {
             }
         }
 
-        let x = self.norm.forward(x);
-        // Qwen Weight Tying: tie_word_embeddings = true
-        let weight = self.embed_tokens.weight.val().transpose().unsqueeze_dim::<3>(0);
-        x.matmul(weight)
+        self.logits(x)
     }
 }
 
@@ -408,6 +433,7 @@ impl ModelConfig {
         };
 
         Llm {
+            bf16_matmul: false,
             embed_tokens,
             kv,
             mla,
