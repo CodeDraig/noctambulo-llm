@@ -130,6 +130,7 @@ pub fn rope_cos_sin(
     start_pos: usize,
     seq_len: usize,
     device: &Device,
+    bf16: bool,
 ) -> (Tensor<4>, Tensor<4>) {
     let half_dim = freqs.len();
     let mut angles_vec = Vec::with_capacity(seq_len * half_dim);
@@ -140,14 +141,7 @@ pub fn rope_cos_sin(
         }
     }
 
-    let angles_data = TensorData::new(angles_vec, [1, 1, seq_len, half_dim]);
-    let angles = Tensor::<4>::from_data(angles_data, device);
-    let cos = angles.clone().cos() * mscale;
-    let sin = angles.sin() * mscale;
-
-    let cos = Tensor::cat(vec![cos.clone(), cos], 3);
-    let sin = Tensor::cat(vec![sin.clone(), sin], 3);
-    (cos, sin)
+    rotation_factors(angles_vec, seq_len, half_dim, mscale, device, bf16)
 }
 
 /// Like [`rope_cos_sin`] but for an arbitrary list of absolute positions
@@ -158,6 +152,7 @@ pub fn rope_cos_sin_at(
     mscale: f32,
     positions: &[i32],
     device: &Device,
+    bf16: bool,
 ) -> (Tensor<4>, Tensor<4>) {
     let half_dim = freqs.len();
     let n = positions.len();
@@ -168,9 +163,34 @@ pub fn rope_cos_sin_at(
             angles_vec.push(p * f);
         }
     }
-    let angles = Tensor::<4>::from_data(TensorData::new(angles_vec, [1, 1, n, half_dim]), device);
-    let cos = angles.clone().cos() * mscale;
-    let sin = angles.sin() * mscale;
+    rotation_factors(angles_vec, n, half_dim, mscale, device, bf16)
+}
+
+fn rotation_factors(
+    angles: Vec<f32>,
+    rows: usize,
+    half_dim: usize,
+    mscale: f32,
+    device: &Device,
+    bf16: bool,
+) -> (Tensor<4>, Tensor<4>) {
+    let shape = [1, 1, rows, half_dim];
+    let (cos, sin) = if bf16 {
+        // These are position constants. Device trig approximations can put
+        // the rotated Q or K on opposite sides of a BF16 midpoint.
+        let (sin, cos): (Vec<f32>, Vec<f32>) = angles
+            .into_iter()
+            .map(|angle| {
+                let (s, c) = angle.sin_cos();
+                (s * mscale, c * mscale)
+            })
+            .unzip();
+        let upload = |data| Tensor::<4>::from_data(TensorData::new(data, shape), device);
+        (upload(cos), upload(sin))
+    } else {
+        let angles = Tensor::<4>::from_data(TensorData::new(angles, shape), device);
+        (angles.clone().cos() * mscale, angles.sin() * mscale)
+    };
     let cos = Tensor::cat(vec![cos.clone(), cos], 3);
     let sin = Tensor::cat(vec![sin.clone(), sin], 3);
     (cos, sin)

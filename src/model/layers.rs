@@ -157,8 +157,9 @@ impl CausalSelfAttention {
             .reshape([batch_size, seq_len, self.n_head, head_size])
             .swap_dims(1, 2);
         let device = q.device();
-        let (cos, sin) =
-            rope_cos_sin(&self.rope_freqs, self.rope_mscale, start_pos, seq_len, &device);
+        let (cos, sin) = rope_cos_sin(
+            &self.rope_freqs, self.rope_mscale, start_pos, seq_len, &device, bf16,
+        );
         let cos = cos.cast(q.dtype());
         let sin = sin.cast(q.dtype());
         let q_rot = rotate_half(q.clone());
@@ -252,8 +253,9 @@ impl KvProj {
             .reshape([batch_size, seq_len, self.n_kv_head, head_size])
             .swap_dims(1, 2);
         let device = k.device();
-        let (cos, sin) =
-            rope_cos_sin(&self.rope_freqs, self.rope_mscale, start_pos, seq_len, &device);
+        let (cos, sin) = rope_cos_sin(
+            &self.rope_freqs, self.rope_mscale, start_pos, seq_len, &device, bf16,
+        );
         let cos = cos.cast(k.dtype());
         let sin = sin.cast(k.dtype());
         let k_rot = rotate_half(k.clone());
@@ -310,7 +312,8 @@ impl MlaProj {
             .swap_dims(1, 3)
             .reshape([batch, self.n_kv_head, n, head_dim]);
 
-        let (cos, sin) = rope_cos_sin_at(&self.rope_freqs, self.rope_mscale, positions, &device);
+        let (cos, sin) =
+            rope_cos_sin_at(&self.rope_freqs, self.rope_mscale, positions, &device, bf16);
         let cos = cos.cast(k.dtype());
         let sin = sin.cast(k.dtype());
         let k_rot = rotate_half(k.clone());
