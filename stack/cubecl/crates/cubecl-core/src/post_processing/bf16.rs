@@ -64,8 +64,11 @@ impl MatchRewrite for LowerWideBf16Cast {
 #[cube]
 fn f64_to_f32_round_to_odd<N: Size>(value: Vector<f64, N>) -> Vector<f32, N> {
     let nearest = Vector::<f32, N>::cast_from(value);
-    let widened = Vector::<f64, N>::cast_from(nearest);
-    let bits = Vector::<u32, N>::reinterpret(nearest);
+    // Compare against an even endpoint. If nearest was odd, the source lies between
+    // this endpoint and the next even one, so rounding to odd restores that bit.
+    // The mask also prevents drivers from folding f64(f32(value)) back to value.
+    let bits = Vector::<u32, N>::reinterpret(nearest) & Vector::new(!1u32);
+    let widened = Vector::<f64, N>::cast_from(Vector::<f32, N>::reinterpret(bits));
     // The bits of an `f32` order as its magnitude does, so a step down is one ulp toward zero.
     let rounded_away = widened.abs().greater_than(&value.abs());
     let toward_zero = select_many(rounded_away, bits - Vector::new(1u32), bits);

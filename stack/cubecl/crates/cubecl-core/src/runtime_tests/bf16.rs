@@ -176,6 +176,10 @@ pub fn encode_wide_sources<R: Runtime>(client: Client) {
         &client,
         &[
             (0x8080_0080, 0x4F01),
+            (0x8080_0000, 0x4F00), // exact tie, even below
+            (0x8080_0001, 0x4F01),
+            (0x817F_FFFF, 0x4F01),
+            (0x8180_0000, 0x4F02), // exact tie, even above
             (0x7FFF_FFFF, 0x4F00),
             (1, 0x3F80),
             (0, 0),
@@ -193,11 +197,18 @@ pub fn encode_wide_sources<R: Runtime>(client: Client) {
     );
     // 1 + 2^-8 + 2^-52.
     let past_tie = f64::from_bits(0x3FF0_1000_0000_0001);
+    // Just below the next tie, whose upper neighbour is even.
+    let before_tie = f64::from_bits(0x3FF0_2FFF_FFFF_FFFF);
     encode_from::<f64>(
         &client,
         &[
             (past_tie, 0x3F81),
             (-past_tie, 0xBF81),
+            (before_tie, 0x3F81),
+            (-before_tie, 0xBF81),
+            (f64::from_bits(0x3FF0_1000_0000_0000), 0x3F80),
+            (f64::from_bits(0x3FF0_3000_0000_0000), 0x3F82),
+            (f32::from_bits(0x3F80_8001) as f64, 0x3F81),
             (1e300, 0x7F80),
             (f64::MIN_POSITIVE, 0),
             (f64::INFINITY, 0x7F80),

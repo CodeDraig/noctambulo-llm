@@ -16,6 +16,7 @@ use cubecl_core::{
         rewrite::SimplifyOpsPass,
     },
     post_processing::{
+        bf16::LowerWideBf16CastPass,
         bitwise::PromoteBitwisePass,
         checked_io::{CheckedIo, CheckedIoPass},
         minifloat::{
@@ -216,6 +217,9 @@ impl SpirvCompiler {
         func_passes.add_pass(UnrollPass::new(comp_opts.vulkan.max_vector_size));
         func_passes.add_pass(AllocateSharedMemoryBlockPass);
         func_passes.add_pass(LowerSaturatingArithmeticPass::default());
+        // Vulkan drivers can lower wide conversions through nearest f32 (Intel Arc).
+        // Round to odd first so the final bf16 conversion rounds only once.
+        func_passes.add_pass(LowerWideBf16CastPass::default());
         // The two the extension actually provides, named rather than `EnumSet::all()`: `ue8m0`
         // is also an `Fp8Format`, and `VK_EXT_shader_float8` does not cover it. Claiming it here
         // would emit a conversion the driver has no encoding for.
