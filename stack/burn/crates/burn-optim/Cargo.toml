@@ -23,6 +23,7 @@ doc = [
 ]
 std = ["burn-core/std", "burn-pack/std", "num-traits/std", "serde/std", "log"]
 tracing = ["burn-core/tracing"]
+vulkan = ["burn-core/vulkan"]
 
 # collective = ["burn-collective"]
 

@@ -185,6 +185,35 @@ fn bf16_vulkan_matches_flex() {
 #[cfg(feature = "vulkan")]
 #[test]
 #[ignore = "requires an Intel Arc B580 with Vulkan BF16 matrix support"]
+fn bf16_arc_clips_large_matrix_gradients_to_unit_norm() {
+    // A 350M feed-forward matrix. BF16 training keeps gradients in f32.
+    let mut rng = crate::generate::XorshiftRng::new(4321);
+    let data = (0..1408 * 3840)
+        .map(|_| (rng.next_f32() - 0.5) * 0.006)
+        .collect::<Vec<_>>();
+    let clipped_norm = |device: Device| {
+        let g = Tensor::<2>::from_data(TensorData::new(data.clone(), [1408, 3840]), &device);
+        let clip = burn::grad_clipping::GradientClipping::NormSingleAxis(1.0);
+        values(clip.clip_gradient(g))
+            .iter()
+            .map(|x| f64::from(*x).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    };
+    let reference = clipped_norm(Device::flex());
+    let arc = Device::vulkan(burn::tensor::DeviceKind::DiscreteGpu(0));
+    let actual = clipped_norm(arc.clone());
+    assert!((reference - 1.0).abs() < 1e-5, "Flex {reference}");
+    assert!(
+        (actual - 1.0).abs() < 1e-5,
+        "Arc {actual}, Flex {reference}"
+    );
+    assert_eq!(actual, clipped_norm(arc));
+}
+
+#[cfg(feature = "vulkan")]
+#[test]
+#[ignore = "requires an Intel Arc B580 with Vulkan BF16 matrix support"]
 fn bf16_arc_up_projection_matches_flex_at_midpoint() {
     fn project(device: Device) -> f32 {
         let mut mlp = super::SwiGluMlpConfig {

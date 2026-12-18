@@ -40,7 +40,7 @@ pub enum GradientClipping {
     /// Clip the gradient by norm.
     Norm(f32),
 
-    /// Clip by the same L2 norm using a single-axis reduction. On CubeCL
+    /// Clip by the same L2 norm using single-axis reductions. On CubeCL
     /// this avoids the unordered atomic additions used by a global sum.
     NormSingleAxis(f32),
 }
@@ -96,6 +96,19 @@ impl GradientClipping {
     fn l2_norm<const D: usize>(&self, tensor: Tensor<D>) -> Tensor<1> {
         let squared = tensor.square();
         let sum = if matches!(self, Self::NormSingleAxis(_)) {
+            // On the Arc B580, flattening a large matrix into one reduction
+            // loses small terms and underestimates the norm. Sum each row
+            // first, then sum the row totals. Both passes keep a fixed
+            // reduction order without a global atomic sum.
+            #[cfg(feature = "vulkan")]
+            if D == 2
+                && squared
+                    .device()
+                    .identity()
+                    .is_some_and(|id| id.fingerprint == "spirv_32902_57867")
+            {
+                return squared.sum_dim(1).sum_dim(0).reshape([1]).sqrt();
+            }
             squared.flatten::<1>(0, D - 1).sum_dim(0)
         } else {
             squared.sum()
