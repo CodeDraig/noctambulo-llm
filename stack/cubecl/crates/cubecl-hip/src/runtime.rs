@@ -150,12 +150,8 @@ impl DeviceService for HipServer {
             cube_mma_reserved_shared_memory: 0,
         };
 
-        // The full `gcnArchName`, target-feature suffix included: HIP RTC gets
-        // no `--offload-arch`, so the code object it emits carries this exact
-        // string and a loader rejects it on a device that differs by so much as
-        // `xnack`. Built once here and handed to both the identity and the
-        // compilation cache, so the two can never disagree about what a kernel
-        // was built for.
+        // Preserve the same target-feature suffix (e.g. xnack) in both the
+        // compilation cache identity and HIPRTC's explicit offload target.
         let fingerprint = format!("hip-kernel_{}", probe.arch_name);
 
         let mut device_props = DeviceProperties::new(
@@ -165,7 +161,7 @@ impl DeviceService for HipServer {
             TimingMethod::Device,
             DeviceIdentity {
                 name: probe.name.clone(),
-                fingerprint: fingerprint.clone(),
+                fingerprint,
                 physical: Some(probe.physical.clone()),
             },
         );
@@ -208,7 +204,7 @@ impl DeviceService for HipServer {
             },
             arch: Some(gfx),
         };
-        let hip_ctx = HipContext::new(comp_opts, device_props.clone(), fingerprint, backend);
+        let hip_ctx = HipContext::new(comp_opts, device_props.clone(), probe.arch_name, backend);
         let logger = Arc::new(ServerLogger::default());
         let policy = PitchedMemoryLayoutPolicy::new(device_props.memory.alignment as usize);
         let (utilities, captures) = ServerUtilities::init(

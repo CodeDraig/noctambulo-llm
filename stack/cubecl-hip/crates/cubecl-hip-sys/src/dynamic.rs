@@ -95,6 +95,9 @@ fn library_names(name: &str) -> Vec<String> {
             format!("lib{name}.so"),
             format!("lib{name}.so.1"),
             format!("lib{name}.so.0"),
+            // Linux runtime-only installs can ship the ROCm 7 SONAME without a .so link.
+            #[cfg(target_os = "linux")]
+            format!("lib{name}.so.7"),
         ]
     }
 }

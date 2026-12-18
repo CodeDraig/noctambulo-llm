@@ -47,6 +47,8 @@ pub(crate) struct HipContext {
     modules: CompilationCache<KernelId, HipCompiledKernel>,
     pub profiler: EventProfiler,
     pub compilation_options: HipCompilationOptions,
+    /// Full gcnArchName including target features, as required by HIPRTC.
+    rtc_arch: String,
     pub properties: DeviceProperties,
     pub compilation_cache: Option<Store<KernelCacheKey, CompilationCacheEntry>>,
     /// Cache mapping C++ code hashes to the key that first compiled them. We can skip the slow HIP
@@ -97,20 +99,14 @@ fn cache_namespace(fingerprint: &str, backend: HipBackend) -> String {
 }
 
 impl HipContext {
-    /// `fingerprint` is the one the runtime already published on
-    /// [`DeviceProperties::identity`], rather than one rebuilt here: the
-    /// namespace a kernel is cached under and the identity a bundle is stamped
-    /// with have to be the same string, and the only way to guarantee that is
-    /// for there to be one string.
-    ///
-    /// `backend` is which one compiles here; see [`cache_namespace`].
+    /// Use the device identity for the cache and the driver's full target for HIPRTC.
     pub fn new(
         compilation_options: HipCompilationOptions,
         properties: DeviceProperties,
-        fingerprint: String,
+        rtc_arch: String,
         backend: HipBackend,
     ) -> Self {
-        let fingerprint = cache_namespace(&fingerprint, backend);
+        let fingerprint = cache_namespace(&properties.identity.fingerprint, backend);
         let compilation_cache = compilation_store("hip", &fingerprint);
         let second_line_compilation_cache = compilation_store("hip-second-line", fingerprint);
 
@@ -118,6 +114,7 @@ impl HipContext {
             modules: CompilationCache::mirroring(&compilation_cache),
             profiler: EventProfiler::default(),
             compilation_options,
+            rtc_arch,
             compilation_cache,
             second_line_compilation_cache,
             properties,
@@ -335,7 +332,7 @@ impl HipContext {
             None
         };
 
-        let code = compile_to_binary(&jitc_kernel.source)?;
+        let code = compile_to_binary(&jitc_kernel.source, &self.rtc_arch)?;
 
         let io = jitc_kernel.io.take();
         // A precompiled kernel has no representation to read the size from:
@@ -534,7 +531,7 @@ impl Drop for RtcProgram {
 ///
 /// [`CompilationError::Generic`] carrying the compiler's own log, and the
 /// source that produced it, so a kernel the driver refuses says why.
-fn compile_to_binary(source: &str) -> Result<Vec<i8>, CompilationError> {
+fn compile_to_binary(source: &str, arch: &str) -> Result<Vec<i8>, CompilationError> {
     let source = CString::new(source).map_err(|err| CompilationError::Generic {
         reason: format!("The generated source is not a valid C string: {err}"),
         backtrace: BackTrace::capture(),
@@ -568,10 +565,19 @@ fn compile_to_binary(source: &str) -> Result<Vec<i8>, CompilationError> {
     // needed for rocWMMA extension to compile
     let cpp_std_option = c"--std=c++17";
     let optimization_level = c"-O3";
+    // HIPRTC otherwise reopens libamdhip64.so to discover the target, even when
+    // the runtime was successfully loaded by its versioned SONAME.
+    let target = CString::new(format!("--offload-arch={arch}")).map_err(|err| {
+        CompilationError::Generic {
+            reason: format!("Invalid HIP target: {err}"),
+            backtrace: BackTrace::capture(),
+        }
+    })?;
     let mut options = [
         cpp_std_option.as_ptr(),
         include_option.as_ptr(),
         optimization_level.as_ptr(),
+        target.as_ptr(),
     ];
 
     // SAFETY: `program.0` is the handle created above, and `options` holds

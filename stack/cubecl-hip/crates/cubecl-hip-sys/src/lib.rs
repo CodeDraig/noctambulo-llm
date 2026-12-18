@@ -93,11 +93,19 @@ extern "C" __global__ void kernel(float a, float *x, float *b, float *out, int n
 
         // Step 2: Compile the program
         unsafe {
-            let status = hiprtcCompileProgram(
-                program,         // Program
-                0,               // Number of options
-                ptr::null_mut(), // Clang Options
+            // HIPRTC probes the unversioned libamdhip64.so unless given the device target.
+            let mut props = std::mem::MaybeUninit::uninit();
+            assert_eq!(
+                hipGetDevicePropertiesR0600(props.as_mut_ptr(), 0),
+                HIP_SUCCESS
             );
+            let props = props.assume_init();
+            let arch = std::ffi::CStr::from_ptr(props.gcnArchName.as_ptr())
+                .to_str()
+                .unwrap();
+            let target = CString::new(format!("--offload-arch={arch}")).unwrap();
+            let mut options = [target.as_ptr()];
+            let status = hiprtcCompileProgram(program, 1, options.as_mut_ptr());
             if status != hiprtcResult_HIPRTC_SUCCESS {
                 let mut log_size: usize = 0;
                 let status = hiprtcGetProgramLogSize(program, &mut log_size as *mut usize);
