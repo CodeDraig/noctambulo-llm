@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
-use burn::grad_clipping::GradientClippingConfig;
+use burn::grad_clipping::GradientClipping;
 use burn::module::Module;
 use burn::optim::{AdamWConfig, GradientsAccumulator, GradientsParams};
 use burn::tensor::{Device, Tensor};
@@ -231,10 +231,17 @@ pub fn train_with_events(
     // AdamW's built-in decoupled weight decay. A previous ModuleMapper-based
     // implementation (rank >= 2 only) froze every mapped parameter: the mapped
     // tensor stopped receiving gradients, so training stayed at ln(vocab).
+    // Small differences in the order of atomic additions in the clip norm
+    // can move a weight across a BF16 midpoint on the next forward pass.
+    let clipping = if dtype == crate::config::DType::BF16 {
+        GradientClipping::NormSingleAxis(1.0)
+    } else {
+        GradientClipping::Norm(1.0)
+    };
     let mut optim = AdamWConfig::new()
         .with_weight_decay(loss_opts.weight_decay as f32)
-        .with_grad_clipping(Some(GradientClippingConfig::Norm(1.0)))
-        .init();
+        .init()
+        .with_grad_clipping(clipping);
 
     // Restore AdamW moments + scheduler position when a sidecar state exists.
     if resume_state.is_some() {

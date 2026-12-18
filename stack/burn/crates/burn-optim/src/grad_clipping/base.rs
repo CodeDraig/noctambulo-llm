@@ -39,6 +39,10 @@ pub enum GradientClipping {
 
     /// Clip the gradient by norm.
     Norm(f32),
+
+    /// Clip by the same L2 norm using a single-axis reduction. On CubeCL
+    /// this avoids the unordered atomic additions used by a global sum.
+    NormSingleAxis(f32),
 }
 
 impl GradientClipping {
@@ -54,7 +58,9 @@ impl GradientClipping {
     pub fn clip_gradient<const D: usize>(&self, grad: Tensor<D>) -> Tensor<D> {
         match self {
             GradientClipping::Value(threshold) => self.clip_by_value(grad, *threshold),
-            GradientClipping::Norm(max_norm) => self.clip_by_norm(grad, *max_norm),
+            GradientClipping::Norm(max_norm) | GradientClipping::NormSingleAxis(max_norm) => {
+                self.clip_by_norm(grad, *max_norm)
+            }
         }
     }
 
@@ -76,7 +82,7 @@ impl GradientClipping {
             _ => grad,
         };
 
-        let norm = Self::l2_norm(grad.clone());
+        let norm = self.l2_norm(grad.clone());
         let min_positive = grad
             .dtype()
             .finfo()
@@ -87,9 +93,13 @@ impl GradientClipping {
         grad.mul(clip_coef_clamped.unsqueeze()).cast(dtype)
     }
 
-    fn l2_norm<const D: usize>(tensor: Tensor<D>) -> Tensor<1> {
+    fn l2_norm<const D: usize>(&self, tensor: Tensor<D>) -> Tensor<1> {
         let squared = tensor.square();
-        let sum = squared.sum();
+        let sum = if matches!(self, Self::NormSingleAxis(_)) {
+            squared.flatten::<1>(0, D - 1).sum_dim(0)
+        } else {
+            squared.sum()
+        };
         sum.sqrt()
     }
 }
@@ -134,6 +144,21 @@ mod tests {
             assert!(value <= 0.88);
         }
     }
+
+    #[test]
+    fn single_axis_norm_clips_over_all_dimensions() {
+        let grad = Tensor::<2>::from_floats([[3., 0.], [0., 4.]], &Default::default());
+        let clipped = GradientClipping::NormSingleAxis(2.5).clip_gradient(grad.clone());
+        assert_eq!(
+            clipped.into_data().try_to_vec::<f32>().unwrap(),
+            vec![1.5, 0., 0., 2.]
+        );
+        GradientClipping::NormSingleAxis(6.)
+            .clip_gradient(grad.clone())
+            .into_data()
+            .assert_eq(&grad.into_data(), true);
+    }
+
     #[test]
     fn test_clip_by_norm_no_clipping() {
         let gradient: Tensor<2> = Tensor::from_floats(
