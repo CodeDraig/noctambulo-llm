@@ -5,6 +5,10 @@ The [source inventory](stack.md) gives the upstream repositories, versions,
 revisions and license locations. [stack-crates.tsv](stack-crates.tsv) lists
 the 79 packages pulled into Noctámbulo's resolution.
 
+This report describes the source integration through `564331fc34`. The
+[GPU follow-up](gpu-verification.md) records the subsequent Intel BF16 and
+AMD ROCm fixes and the new comparisons against Flex.
+
 ## Integration sequence
 
 Each step built with `cargo build --locked` and ran `cargo test --locked`.
@@ -25,7 +29,7 @@ The other upstream histories were merged with the source trees under
 commits, are reachable from the integrated branch. `git fsck --full --no-dangling`
 passed. The resulting checkout has zero gitlinks and no `.gitmodules`.
 
-The imported implementations are unchanged. Comparing each subtree with its
+The initial imports left implementations unchanged. Comparing each subtree with its
 upstream tree found only Cargo manifest edits, lockfile source changes and
 replacement of the two submodules with files. The archive comparison covered
 4,229 files after excluding generated Cargo metadata and lockfiles, using
@@ -138,7 +142,7 @@ wgpu members with 1.93.0 and Ash separately with 1.96.1 passed without
 diagnostics. The newer formatter wanted unrelated changes in wgpu's Deno
 source. No upstream files were reformatted.
 
-## Hardware limits and remaining failures
+## Hardware results before the GPU fixes
 
 - **Intel Arc B580, Mesa 26.3.2.** The CubeCL SPIR-V test
   `tests_spirv::bf16_conversion::encode_wide_sources` failed identically in a
@@ -167,8 +171,8 @@ source. No upstream files were reformatted.
   With the process-local settings below, three rounds each of batch-one
   evaluation, batch-four evaluation and greedy generation matched the Flex
   reference in 9/9 integrated runs and 6/9 original runs. The same settings
-  did not produce reliable results across both builds. ROCm numerical parity
-  remains unverified. No setting below was added to the application or host
+  did not produce reliable results across both builds. That run could not
+  establish ROCm parity. No setting below was added to the application or host
   configuration.
 
   ```sh

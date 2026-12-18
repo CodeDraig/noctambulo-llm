@@ -11,6 +11,8 @@ has its own build described in the [README](../README.md#web-console).
 
 The [integration report](stack-verification.md) covers the build, dependency
 audit, numerical comparisons, component tests and remaining external packages.
+The [GPU follow-up](gpu-verification.md) identifies the local fixes since
+the original imports and how to rerun their hardware tests.
 
 ## Source inventory
 
