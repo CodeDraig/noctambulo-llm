@@ -104,7 +104,7 @@ Trains a byte-level BPE tokenizer based on a text corpus.
 | `--dataset` | `Vec<String>` | `[]` | HF dataset ID(s) to download and use as the base corpus. |
 | `--file` | `Vec<String>` | `[]` | Path to a local text file(s) for training the vocabulary. |
 | `--dataset-file`| `String` | `"TinyStories-train.txt"` | Name of the file to extract from the HF dataset. |
-| `--vocab-size` | `usize` | `8000` | Total size of the resulting tokenizer vocabulary table. |
+| `--vocab-size` | `usize` | `8000` | Target vocabulary size. At least 258 entries are required for all 256 bytes and both special tokens. |
 | `--weights` | `Option<String>` | `None` | Mix weights per source (comma-separated, same order as `--file`). When set, sources are mixed probabilistically by these proportions. |
 | `--max-chars` | `usize` | `0` | Maximum characters of mixed corpus to train the tokenizer on (`0` = all available). |
 

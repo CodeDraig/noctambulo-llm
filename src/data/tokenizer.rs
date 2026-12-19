@@ -6,11 +6,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use hf_hub::{HFClientSync, split_id};
-use tokenizers::decoders::byte_level::ByteLevel as ByteLevelDecoder;
 use tokenizers::models::bpe::{BPE, BpeTrainerBuilder};
-use tokenizers::normalizers::NFKC;
-use tokenizers::pre_tokenizers::byte_level::ByteLevel as ByteLevelPreTokenizer;
-use tokenizers::processors::byte_level::ByteLevel as ByteLevelPostProcessor;
+use tokenizers::normalizers::NormalizerWrapper;
+use tokenizers::pre_tokenizers::PreTokenizerWrapper;
+use tokenizers::pre_tokenizers::byte_level::ByteLevel;
 use tokenizers::{Tokenizer, TokenizerBuilder};
 
 use crate::tui;
@@ -117,8 +116,27 @@ impl LlmTokenizer {
     pub fn from_file<P: AsRef<Path>>(
         path: P,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let tokenizer = Tokenizer::from_file(path)
+        let tokenizer = Tokenizer::from_file(path.as_ref())
             .map_err(|e| format!("Failed to load tokenizer from file: {}", e))?;
+        // Legacy checkpoints depend on these IDs. Inserting missing bytes here
+        // would change the model's vocabulary, so leave the file intact.
+        if matches!(
+            tokenizer.get_pre_tokenizer(),
+            Some(PreTokenizerWrapper::ByteLevel(_))
+        ) && tokenizer.token_to_id("<|endoftext|>") == Some(0)
+            && tokenizer.token_to_id("<|padding|>") == Some(1)
+        {
+            let missing = ByteLevel::alphabet()
+                .iter()
+                .filter(|symbol| tokenizer.token_to_id(&symbol.to_string()).is_none())
+                .count();
+            if missing > 0 {
+                eprintln!(
+                    "Warning: {} lacks {missing} byte symbols and can lose text. Keep it with its original checkpoint. For new models, run train-tokenizer in a separate directory and rebuild any binary datasets.",
+                    path.as_ref().display()
+                );
+            }
+        }
         Ok(Self { tokenizer })
     }
 
@@ -490,6 +508,20 @@ pub fn train_custom_tokenizer(
     output_json_path: &str,
     vocab_size: usize,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let special_tokens = vec![
+        tokenizers::AddedToken::from("<|endoftext|>", true),
+        tokenizers::AddedToken::from("<|padding|>", true),
+    ];
+    // BPE silently skips unseen bytes when neither an alphabet nor an unknown
+    // token is supplied. Reserve the entire byte alphabet before learning merges.
+    let alphabet = ByteLevel::alphabet();
+    let minimum = alphabet.len() + special_tokens.len();
+    if vocab_size < minimum {
+        return Err(format!(
+            "Vocabulary size {vocab_size} is too small. Use at least {minimum} entries for all 256 bytes and both special tokens."
+        )
+        .into());
+    }
     println!(
         "Training custom BPE tokenizer on '{}' (vocab size: {})...",
         corpus_path, vocab_size
@@ -499,26 +531,21 @@ pub fn train_custom_tokenizer(
         .show_progress(true)
         .vocab_size(vocab_size)
         .min_frequency(2)
-        .special_tokens(vec![
-            tokenizers::AddedToken::from("<|endoftext|>", true),
-            tokenizers::AddedToken::from("<|padding|>", true),
-        ])
+        .initial_alphabet(alphabet.into_iter().collect())
+        .special_tokens(special_tokens)
         .build();
 
-    let mut tokenizer_impl = TokenizerBuilder::<
-        BPE,
-        NFKC,
-        ByteLevelPreTokenizer,
-        ByteLevelPostProcessor,
-        ByteLevelDecoder,
-    >::default()
-    .with_model(BPE::default())
-    .with_normalizer(Some(NFKC))
-    .with_pre_tokenizer(Some(ByteLevelPreTokenizer::default()))
-    .with_post_processor(Some(ByteLevelPostProcessor::default()))
-    .with_decoder(Some(ByteLevelDecoder::default()))
-    .build()
-    .map_err(|e| format!("TokenizerBuilder failed: {}", e))?;
+    // Preserve the original UTF-8, including leading whitespace and distinct
+    // Unicode spellings. Neither a synthetic prefix nor NFKC is reversible.
+    let bytes = ByteLevel::default().add_prefix_space(false);
+    let mut tokenizer_impl =
+        TokenizerBuilder::<BPE, NormalizerWrapper, ByteLevel, ByteLevel, ByteLevel>::default()
+            .with_model(BPE::default())
+            .with_pre_tokenizer(Some(bytes))
+            .with_post_processor(Some(bytes))
+            .with_decoder(Some(bytes))
+            .build()
+            .map_err(|e| format!("TokenizerBuilder failed: {}", e))?;
 
     tokenizer_impl
         .train_from_files(&mut trainer, vec![corpus_path.to_string()])

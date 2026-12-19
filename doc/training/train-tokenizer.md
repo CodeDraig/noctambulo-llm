@@ -15,26 +15,35 @@ When training finishes, the subcommand saves the tokenization model to the `cust
 | `--dataset <repo>` | `Vec<String>` (comma-separated) | `[]` | Hugging Face repository identifier(s) (e.g. `roneneldan/TinyStories`). Multiple repositories can be combined to build the corpus. |
 | `--file <path>` | `Option<String>` | `None` | Path to a local text file on the system to use as the corpus source for tokenizer training. |
 | `--dataset-file <filename>` | `String` | `TinyStories-train.txt` | Name of the target file to download from the Hugging Face repository. |
-| `--vocab-size <n>` | `usize` | `8000` | Total size of the vocabulary to generate (total number of subwords and learned tokens). |
+| `--vocab-size <n>` | `usize` | `8000` | Target vocabulary size, including all 256 bytes and two special tokens. Minimum 258. |
 
 ---
 
 ## 🧩 What Is Byte-Level BPE Tokenization?
 
-The **Byte-Level Byte-Pair Encoding (BPE)** algorithm operates directly on raw UTF-8 bytes instead of explicit Unicode subwords:
-
-1. **256-Byte Base Representation**: Initially, the 256 individual bytes (`0x00` to `0xFF`) form the base of the vocabulary.
-2. **Iterative Merging of Frequent Pairs**: The algorithm analyzes the text corpus and repeatedly finds the most frequent pair of contiguous bytes or tokens, merging it into a new single token.
-3. **Zero Unknown Tokens (`<unk>`)**: Since any Unicode character or sequence in any language (including emojis, mathematical symbols or binary code) can be decomposed into its constituent UTF-8 bytes, a Byte-Level tokenizer **never fails or produces `<unk>` tokens**.
+The trainer reserves a symbol for each possible byte before learning merges.
+It then combines frequent adjacent symbols into longer tokens. At the minimum
+size of 258, the vocabulary contains only the byte alphabet and the two
+special tokens. A larger vocabulary can encode common words in fewer tokens.
+Even a tokenizer trained only on ASCII can represent unseen UTF-8 text.
 
 ---
 
-## 🔠 NFKC Unicode Normalization
+## 🔠 Text reconstruction and existing checkpoints
 
-Before proceeding with the BPE frequency computation, Noctámbulo applies a strict Unicode normalization pipeline using the **NFKC (Normalization Form KC - Compatibility Decomposition followed by Canonical Composition)** standard:
+New custom tokenizers preserve whitespace and Unicode spelling. They add no
+leading space and apply no Unicode normalization. For example, `ﬀ` and `ff`
+remain distinct, as do a precomposed accent and its decomposed spelling.
+The [16-work coverage check](tokenizer-coverage.md) compares decoded bytes
+with both the selected texts and the unmodified downloads.
 
-- **Character Unification**: Converts visually similar characters or compatibility variants (such as ligatures, superscripts, full-width variants) to a normalized canonical representation.
-- **Consistency in the Model**: Ensures that variants of the same character do not redundantly consume multiple entries in the vocabulary table.
+**Keep each existing checkpoint with its original tokenizer.** Older files
+can lack byte symbols, insert a space or apply NFKC. Noctámbulo warns when it
+loads an incomplete custom byte alphabet and leaves the IDs unchanged.
+For a new model, run `train-tokenizer` in a separate directory and prepare
+the binary datasets again. Even at the same vocabulary size, the new token
+IDs can refer to different text. Recover missing characters from the original
+source text before preparing the data.
 
 ---
 
@@ -47,16 +56,20 @@ The trained tokenizer includes and reserves two special tokens fundamental to se
 | `<|endoftext|>` | Indicates the end-of-document or end-of-sequence boundary. Used during training to separate independent stories or documents and during inference to stop autoregressive generation. |
 | `<|padding|>` | Token used to pad (*pad*) batches of odd-length sequences when processed on the GPU. |
 
+These two literal strings are reserved. The default decoder skips their IDs.
+Dataset preparation also separates documents with end-of-text markers, so
+reconstructing a file from a dataset requires knowing its document boundaries.
+
 ---
 
 ## 💾 Output File: `custom_tokenizer.json`
 
-When the process completes, Noctámbulo serializes the complete tokenizer structure in JSON format to the `custom_tokenizer.json` file at the project root. This file contains:
+Noctámbulo writes `custom_tokenizer.json` in the working directory. It contains the following settings.
 
 - The BPE merge map (*merges*).
 - The token-to-ID and ID-to-token vocabulary table.
 - The pre-tokenization rules (splitting on whitespace and punctuation).
-- The NFKC normalization and special token configuration.
+- The decoder, normalization settings and special token configuration.
 
 ---
 

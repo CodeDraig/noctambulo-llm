@@ -66,10 +66,56 @@ mod tests {
         train_custom_tokenizer(
             corpus_path.to_str().unwrap(),
             tokenizer_path.to_str().unwrap(),
-            256,
+            512,
         )
         .unwrap();
         LlmTokenizer::from_file(&tokenizer_path).unwrap()
+    }
+
+    #[test]
+    fn custom_tokenizer_round_trips_unseen_text() {
+        let dir = test_dir("byte_coverage");
+        let tokenizer = test_tokenizer(&dir);
+        // The training sample contains only lowercase ASCII, spaces and periods.
+        for input in [
+            "Z",
+            "“Don’t!” — déjà vu… 𐐀 🦉",
+            "မြန်မာ 日本語 العربية Cymraeg ŷ",
+            "  Ａ\u{a0}e\u{301} ﬀ ½\t\r\n\0",
+            "the quick brown fox\n\n",
+            "",
+        ] {
+            let ids = tokenizer.encode(input).unwrap();
+            assert_eq!(tokenizer.decode(&ids).unwrap(), input);
+            let mut stream = tokenizer.decode_stream(true);
+            let mut decoded = String::new();
+            for id in ids {
+                if let Some(chunk) = stream.step(id).unwrap() {
+                    decoded.push_str(&chunk);
+                }
+            }
+            assert_eq!(decoded, input);
+        }
+    }
+
+    #[test]
+    fn custom_tokenizer_reserves_every_byte_and_both_special_tokens() {
+        let dir = test_dir("byte_alphabet");
+        let corpus = dir.join("ascii.txt");
+        let output = dir.join("tokenizer.json");
+        std::fs::write(&corpus, "aaaaaa").unwrap();
+        let train =
+            |size| train_custom_tokenizer(corpus.to_str().unwrap(), output.to_str().unwrap(), size);
+        assert!(train(257).unwrap_err().to_string().contains("258"));
+        assert!(!output.exists());
+        train(258).unwrap();
+        let tok = LlmTokenizer::from_file(output).unwrap();
+        assert_eq!(tok.vocab_size(), 258);
+        assert_eq!(tok.end_of_text_id(), Some(0));
+        assert_eq!(tok.inner().token_to_id("<|padding|>"), Some(1));
+        for symbol in tokenizers::pre_tokenizers::byte_level::ByteLevel::alphabet() {
+            assert!(tok.inner().token_to_id(&symbol.to_string()).is_some());
+        }
     }
 
     #[test]

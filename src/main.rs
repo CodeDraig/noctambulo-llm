@@ -216,7 +216,7 @@ struct TrainTokenizerArgs {
     /// Target file name inside HF dataset repo
     #[arg(long, default_value = "TinyStories-train.txt")]
     dataset_file: String,
-    /// Vocabulary size
+    /// Vocabulary size (at least 258 for all bytes and both special tokens)
     #[arg(long, default_value_t = 8000)]
     vocab_size: usize,
     /// Mix weights per source (comma-separated, same order as --file).

@@ -22,7 +22,7 @@ internals, tokenizer training, GGUF export/import and third-party model conversi
 | Document | Description |
 | :--- | :--- |
 | **[Training (`train`)](training/train.md)** | Optimizer, cosine LR + warmup, gradient accumulation, sequence warmup, early stopping, regularization, datasets, checkpoints and the H2O eviction mask. |
-| **[Custom Tokenizer (`train-tokenizer`)](training/train-tokenizer.md)** | Byte-level BPE training, NFKC normalization, special tokens and the generated `custom_tokenizer.json`. |
+| **[Custom Tokenizer (`train-tokenizer`)](training/train-tokenizer.md)** | Byte-level BPE training, [UTF-8 coverage checks](training/tokenizer-coverage.md), special tokens and the generated `custom_tokenizer.json`. |
 
 ### Inference
 
