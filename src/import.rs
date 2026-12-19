@@ -1381,7 +1381,20 @@ mod roundtrip_tests {
             512,
         )
         .unwrap();
-        let original = crate::data::LlmTokenizer::from_file(&path).unwrap();
+        check_gguf_tokenizer(&dir, &path, "small sample — Ｚ ﬁ e\u{301}\r\n🦉");
+    }
+
+    #[test]
+    fn gguf_roundtrip_preserves_hybrid_tokenizer_text_and_ids() {
+        let dir = std::env::temp_dir().join(format!("noctambulo_gguf_hybrid_{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tokenizers/english-hybrid/custom_tokenizer.json");
+        check_gguf_tokenizer(&dir, &path, " walked walking — hunting Ｚ ﬁ e\u{301}\r\n🦉");
+    }
+
+    fn check_gguf_tokenizer(dir: &Path, path: &Path, text: &str) {
+        let original = crate::data::LlmTokenizer::from_file(path).unwrap();
         let device = Device::flex();
         let config = ModelConfig::new(original.vocab_size(), 16, 2, Some(1), 1, 8, 0.0, 0.0);
         let gguf = crate::export::export_to_gguf_cli(
@@ -1397,7 +1410,6 @@ mod roundtrip_tests {
         import_gguf(Path::new(&gguf), &out, false, &device, None).unwrap();
         let imported =
             crate::data::LlmTokenizer::from_file(out.join("custom_tokenizer.json")).unwrap();
-        let text = "small sample — Ｚ ﬁ e\u{301}\r\n🦉";
         let ids = imported.encode(text).unwrap();
         assert_eq!(imported.decode(&ids).unwrap(), text);
         assert_eq!(ids, original.encode(text).unwrap());

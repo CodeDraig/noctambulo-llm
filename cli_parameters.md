@@ -97,16 +97,21 @@ Evaluates the cross-entropy loss, perplexity ($PPL$) and bits per byte (BPB) of 
 ---
 
 ## 🔤 4. `train-tokenizer` Subcommand Parameters
-Trains a byte-level BPE tokenizer based on a text corpus.
+Trains a byte-level BPE tokenizer. The [English hybrid trainer](doc/training/hybrid-tokenizer.md)
+uses morphology and the distribution of spellings across sources to learn the merges.
 
 | Parameter | Type | Default | Technical Description / Function |
 | :--- | :--- | :--- | :--- |
+| `--algorithm` | `bpe` or `hybrid` | `bpe` | Selects the training algorithm. Both use the same decoder. |
+| `--output` | Path | `custom_tokenizer.json` | Destination JSON. Use a separate path for each vocabulary. |
+| `--authors`, `--genres` | Comma-separated labels | Omitted | Hybrid only. Supply one label per source for each dimension used, datasets first, then local files. |
+| `--lexicon` | Path | Omitted | Hybrid only. Extend or override the built-in English surface analyses with a TSV file. |
 | `--dataset` | `Vec<String>` | `[]` | HF dataset ID(s) to download and use as the base corpus. |
 | `--file` | `Vec<String>` | `[]` | Path to a local text file(s) for training the vocabulary. |
 | `--dataset-file`| `String` | `"TinyStories-train.txt"` | Name of the file to extract from the HF dataset. |
 | `--vocab-size` | `usize` | `8000` | Target vocabulary size. At least 258 entries are required for all 256 bytes and both special tokens. |
-| `--weights` | `Option<String>` | `None` | Mix weights per source (comma-separated, same order as `--file`). When set, sources are mixed probabilistically by these proportions. |
-| `--max-chars` | `usize` | `0` | Maximum characters of mixed corpus to train the tokenizer on (`0` = all available). |
+| `--weights` | `Vec<f32>` | `[]` | Standard BPE only. Comma-separated weights for probabilistic source mixing. |
+| `--max-chars` | `usize` | `0` | Standard BPE only. Maximum characters of weighted mixed corpus (`0` = all available). |
 
 ---
 

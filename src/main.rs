@@ -131,7 +131,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Train a custom BPE tokenizer on corpus or datasets
+    /// Train a byte-level tokenizer with standard or hybrid BPE
     TrainTokenizer(TrainTokenizerArgs),
     /// Download a dataset file from Hugging Face Hub (Parquet auto-extracts text)
     Download(DownloadArgs),
@@ -205,8 +205,29 @@ struct RemoteServerArgs {
     iroh_key: String,
 }
 
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum TokenizerAlgorithm {
+    Bpe,
+    Hybrid,
+}
+
 #[derive(Args)]
 struct TrainTokenizerArgs {
+    /// Vocabulary training method. Both produce standard byte-level BPE JSON.
+    #[arg(long, value_enum, default_value = "bpe")]
+    algorithm: TokenizerAlgorithm,
+    /// Destination for the trained tokenizer
+    #[arg(long, default_value = "custom_tokenizer.json")]
+    output: String,
+    /// Hybrid only: one author label per source, in source order
+    #[arg(long, value_delimiter = ',')]
+    authors: Vec<String>,
+    /// Hybrid only: one genre label per source, in source order
+    #[arg(long, value_delimiter = ',')]
+    genres: Vec<String>,
+    /// Hybrid only: surface-form TSV to override or extend English analyses
+    #[arg(long)]
+    lexicon: Option<PathBuf>,
     /// HF dataset repo ID(s) (comma-separated, e.g. roneneldan/TinyStories)
     #[arg(long, value_delimiter = ',')]
     dataset: Vec<String>,
@@ -596,6 +617,15 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     match cli.command {
         Commands::TrainTokenizer(args) => {
+            let hybrid = args.algorithm == TokenizerAlgorithm::Hybrid;
+            if !hybrid
+                && (!args.authors.is_empty() || !args.genres.is_empty() || args.lexicon.is_some())
+            {
+                return Err("--authors, --genres and --lexicon require --algorithm hybrid".into());
+            }
+            if hybrid && (!args.weights.is_empty() || args.max_chars != 0) {
+                return Err("Hybrid training needs separate sources. Omit --weights and --max-chars, which mix sources before BPE training.".into());
+            }
             let mut sources: Vec<PathBuf> = Vec::new();
             for repo in &args.dataset {
                 let repo = repo.trim();
@@ -613,13 +643,32 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 }
             }
 
-            let corpus_path = if sources.is_empty() {
-                let default_file = Path::new("corpus.txt");
+            let use_default = sources.is_empty();
+            if use_default {
+                let default_file = PathBuf::from("corpus.txt");
                 if !default_file.exists() {
-                    std::fs::write(default_file, DEFAULT_CORPUS)?;
+                    std::fs::write(&default_file, DEFAULT_CORPUS)?;
                 }
-                default_file.to_string_lossy().to_string()
-            } else if !args.weights.is_empty() {
+                sources.push(default_file);
+            }
+            if let Ok(output) = std::fs::canonicalize(&args.output)
+                && sources.iter().chain(&args.lexicon).any(|path| {
+                    path.canonicalize().is_ok_and(|input| input == output)
+                })
+            {
+                return Err("Tokenizer output must be separate from its inputs".into());
+            }
+            if hybrid {
+                return data::hybrid::train(
+                    &sources,
+                    &args.authors,
+                    &args.genres,
+                    args.lexicon.as_deref(),
+                    args.vocab_size,
+                    Path::new(&args.output),
+                );
+            }
+            let corpus_path = if !use_default && !args.weights.is_empty() {
                 if args.weights.len() != sources.len() {
                     return Err(format!(
                         "Weights count ({}) must match sources count ({})",
@@ -657,10 +706,10 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 "Training custom BPE tokenizer (vocab_size={}) on '{}'...",
                 args.vocab_size, corpus_path
             );
-            train_custom_tokenizer(&corpus_path, custom_tokenizer_file, args.vocab_size)?;
+            train_custom_tokenizer(&corpus_path, &args.output, args.vocab_size)?;
             println!(
                 "Tokenizer successfully trained and saved to '{}'.",
-                custom_tokenizer_file
+                args.output
             );
         }
         Commands::Download(args) => {

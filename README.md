@@ -152,6 +152,12 @@ cargo run --release -- export --model-name noctambulo
 The finished model lives in `model_output/` (`config.json`, `model_weights.bpk`,
 `custom_tokenizer.json`).
 
+For a new English model, `train-tokenizer --algorithm hybrid` learns
+byte-level BPE merges using morphology and source diversity. Ordinary BPE
+remains the default. See the [trained 8,192-entry tokenizer and verb-pair
+comparison](doc/training/hybrid-tokenizer.md) for files and reproduction steps.
+Keep existing checkpoints with their original tokenizer.
+
 ### Web console
 
 ```bash

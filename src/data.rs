@@ -10,11 +10,13 @@
 //!   hash validation.
 //! - [`tokenizer`]: BPE tokenizer training, resolution, and multi-threaded
 //!   batch encoding.
+//! - [`hybrid`]: Train BPE merges with English morphology and source diversity.
 //! - [`hf`]: Hugging Face Hub dataset listing and streaming downloads.
 
 pub mod binary;
 pub mod document;
 pub mod hf;
+pub mod hybrid;
 pub mod mix;
 pub mod tokenizer;
 

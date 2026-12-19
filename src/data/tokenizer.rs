@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use hf_hub::{HFClientSync, split_id};
-use tokenizers::models::bpe::{BPE, BpeTrainerBuilder};
+use tokenizers::models::bpe::{BPE, BpeTrainer, BpeTrainerBuilder};
 use tokenizers::normalizers::NormalizerWrapper;
 use tokenizers::pre_tokenizers::PreTokenizerWrapper;
 use tokenizers::pre_tokenizers::byte_level::ByteLevel;
@@ -503,11 +503,7 @@ pub fn encode_parquet_streaming(
     Ok((tokens, docs, duplicates))
 }
 
-pub fn train_custom_tokenizer(
-    corpus_path: &str,
-    output_json_path: &str,
-    vocab_size: usize,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+pub(super) fn byte_trainer(vocab_size: usize) -> tokenizers::Result<BpeTrainer> {
     let special_tokens = vec![
         tokenizers::AddedToken::from("<|endoftext|>", true),
         tokenizers::AddedToken::from("<|padding|>", true),
@@ -522,30 +518,42 @@ pub fn train_custom_tokenizer(
         )
         .into());
     }
-    println!(
-        "Training custom BPE tokenizer on '{}' (vocab size: {})...",
-        corpus_path, vocab_size
-    );
-
-    let mut trainer = BpeTrainerBuilder::new()
+    Ok(BpeTrainerBuilder::new()
         .show_progress(true)
         .vocab_size(vocab_size)
         .min_frequency(2)
         .initial_alphabet(alphabet.into_iter().collect())
         .special_tokens(special_tokens)
-        .build();
+        .build())
+}
 
+type ByteTokenizer =
+    tokenizers::TokenizerImpl<BPE, NormalizerWrapper, ByteLevel, ByteLevel, ByteLevel>;
+
+pub(super) fn byte_tokenizer(model: BPE) -> tokenizers::Result<ByteTokenizer> {
     // Preserve the original UTF-8, including leading whitespace and distinct
     // Unicode spellings. Neither a synthetic prefix nor NFKC is reversible.
     let bytes = ByteLevel::default().add_prefix_space(false);
-    let mut tokenizer_impl =
-        TokenizerBuilder::<BPE, NormalizerWrapper, ByteLevel, ByteLevel, ByteLevel>::default()
-            .with_model(BPE::default())
-            .with_pre_tokenizer(Some(bytes))
-            .with_post_processor(Some(bytes))
-            .with_decoder(Some(bytes))
-            .build()
-            .map_err(|e| format!("TokenizerBuilder failed: {}", e))?;
+    TokenizerBuilder::default()
+        .with_model(model)
+        .with_pre_tokenizer(Some(bytes))
+        .with_post_processor(Some(bytes))
+        .with_decoder(Some(bytes))
+        .build()
+        .map_err(|e| format!("TokenizerBuilder failed: {}", e).into())
+}
+
+pub fn train_custom_tokenizer(
+    corpus_path: &str,
+    output_json_path: &str,
+    vocab_size: usize,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut trainer = byte_trainer(vocab_size)?;
+    println!(
+        "Training custom BPE tokenizer on '{}' (vocab size: {})...",
+        corpus_path, vocab_size
+    );
+    let mut tokenizer_impl = byte_tokenizer(BPE::default())?;
 
     tokenizer_impl
         .train_from_files(&mut trainer, vec![corpus_path.to_string()])

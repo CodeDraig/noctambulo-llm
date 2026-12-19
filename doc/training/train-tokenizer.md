@@ -4,7 +4,11 @@
 
 The `train-tokenizer` subcommand allows training a **Byte-Level Byte-Pair Encoding (BPE)** tokenizer adapted to the specific vocabulary and domain of your training dataset.
 
-When training finishes, the subcommand saves the tokenization model to the `custom_tokenizer.json` file, which is automatically consumed by the `train`, `generate` and `export` subcommands.
+The default algorithm is ordinary BPE. The [English hybrid trainer](hybrid-tokenizer.md)
+also uses morphology and source diversity when learning merges. Both write
+`custom_tokenizer.json` by default. Use `--output` to keep vocabularies separate.
+The [trained English hybrid](../../tokenizers/english-hybrid/custom_tokenizer.json)
+has 8,192 entries and works with the existing tokenizer loader.
 
 ---
 
@@ -13,7 +17,12 @@ When training finishes, the subcommand saves the tokenization model to the `cust
 | Flag | Type | Default Value | Detailed Description |
 | :--- | :--- | :--- | :--- |
 | `--dataset <repo>` | `Vec<String>` (comma-separated) | `[]` | Hugging Face repository identifier(s) (e.g. `roneneldan/TinyStories`). Multiple repositories can be combined to build the corpus. |
-| `--file <path>` | `Option<String>` | `None` | Path to a local text file on the system to use as the corpus source for tokenizer training. |
+| `--file <paths>` | Comma-separated paths | Omitted | Local text files in source order. Hybrid counts each file separately. |
+| `--algorithm` | `bpe` or `hybrid` | `bpe` | Select how to learn the vocabulary. |
+| `--output` | Path | `custom_tokenizer.json` | Where to write the tokenizer. The parent directory must exist. |
+| `--authors`, `--genres` | Comma-separated labels | Omitted | Hybrid only. One label per source for each supplied list, datasets first and then local files. |
+| `--lexicon` | Path | Omitted | Hybrid only. TSV overrides for the built-in English lexicon. |
+| `--weights`, `--max-chars` | Weights and limit | No mixing limit | Standard BPE only. Mix sources with the given weights and optional character limit. |
 | `--dataset-file <filename>` | `String` | `TinyStories-train.txt` | Name of the target file to download from the Hugging Face repository. |
 | `--vocab-size <n>` | `usize` | `8000` | Target vocabulary size, including all 256 bytes and two special tokens. Minimum 258. |
 
@@ -64,7 +73,7 @@ reconstructing a file from a dataset requires knowing its document boundaries.
 
 ## 💾 Output File: `custom_tokenizer.json`
 
-Noctámbulo writes `custom_tokenizer.json` in the working directory. It contains the following settings.
+Noctámbulo looks for `custom_tokenizer.json` in the working directory during dataset preparation. If you trained with a different output name, copy it into a new run directory under that name before preparing data. The JSON includes the following settings.
 
 - The BPE merge map (*merges*).
 - The token-to-ID and ID-to-token vocabulary table.
