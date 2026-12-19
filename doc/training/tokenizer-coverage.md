@@ -86,8 +86,12 @@ concatenate the files in lexicographic order of the Gutenberg ID filenames
 | Selected texts | `66afbad770c835aeff19c50bedc7b1fbcf74f91c097086af8ed651e863170d2f` |
 | Complete downloads | `fe4830f8d63e854e41556e8dde86a4e98fd20d648511725ed114524bea03b108` |
 
-The small regression tests run offline without downloading the books.
+The regression tests run without downloading the books. The GGUF test uses
+a small Flex model to check that exporting and reimporting a new tokenizer
+preserves the token IDs and exact text, including a ligature, a full-width
+letter and a decomposed accent. A separate test checks the legacy defaults.
 
 ```sh
 cargo test --release --locked custom_tokenizer_
+cargo test --release --locked gguf_legacy_tokenizer_defaults
 ```

@@ -54,8 +54,11 @@ During export, Noctámbulo maps the internal `ModelConfig` configuration to the 
 | `llama.attention.head_count` | `model_config.n_head` | Number of Query attention heads. |
 | `llama.attention.head_count_kv` | `model_config.n_kv_head` | Number of KV heads for GQA. |
 | `llama.rope.freq_base` | `10000.0` | RoPE frequency base ($\theta$). |
-| `tokenizer.ggml.model` | `"gpt2"` / `"bpe"` | Tokenization model type. |
+| `tokenizer.ggml.model` | `"gpt2"` | Byte-level BPE. |
+| `tokenizer.ggml.add_prefix_space` | `bool` | Whether to add a leading space. False for new custom tokenizers. |
+| `noctambulo.tokenizer.nfkc` | `false` when normalization is disabled | Tells Noctámbulo to preserve the original Unicode spelling on import. Earlier exports omit this key and retain NFKC. |
 | `tokenizer.ggml.tokens` | `Vec<String>` | List of all tokens in the vocabulary. |
+| `tokenizer.ggml.merges` | `Vec<String>` | Ordered BPE merge pairs. |
 | `tokenizer.ggml.scores` | `Vec<f32>` | BPE scores or log-probabilities. |
 | `tokenizer.ggml.token_type` | `Vec<i32>` | Token type (Normal, Control, Unknown). |
 

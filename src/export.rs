@@ -1,8 +1,8 @@
 use crate::config::ModelConfig;
 use crate::model::Llm;
+use serde_json::Value;
 use std::fs::File;
 use std::io::{BufWriter, Seek, Write};
-use std::path::Path;
 
 const GGUF_MAGIC: &[u8; 4] = b"GGUF";
 const GGUF_VERSION: u32 = 3;
@@ -113,20 +113,18 @@ pub(crate) fn permute_rope_bias(bias: &[f32], n_heads: usize, head_size: usize) 
     out
 }
 
-fn load_vocab_tokens(tokenizer_path: &str, vocab_size: usize) -> Vec<String> {
+fn load_vocab_tokens(tokenizer: &Value, vocab_size: usize) -> Vec<String> {
     let mut tokens = vec![String::new(); vocab_size];
 
-    if Path::new(tokenizer_path).exists()
-        && let Ok(file_content) = std::fs::read_to_string(tokenizer_path)
-            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&file_content)
-                && let Some(vocab_obj) = v.get("model").and_then(|m| m.get("vocab")).and_then(|v| v.as_object()) {
-                    for (token, id_val) in vocab_obj {
-                        if let Some(id) = id_val.as_u64()
-                            && (id as usize) < vocab_size {
-                                tokens[id as usize] = token.clone();
-                            }
-                    }
-                }
+    if let Some(vocab) = tokenizer.pointer("/model/vocab").and_then(Value::as_object) {
+        for (token, id) in vocab {
+            if let Some(id) = id.as_u64()
+                && let Some(slot) = tokens.get_mut(id as usize)
+            {
+                *slot = token.clone();
+            }
+        }
+    }
 
     for (i, token) in tokens.iter_mut().enumerate() {
         if token.is_empty() {
@@ -143,23 +141,19 @@ fn load_vocab_token_types(vocab_size: usize) -> Vec<i32> {
     types
 }
 
-fn load_vocab_merges(tokenizer_path: &str) -> Vec<String> {
+fn load_vocab_merges(tokenizer: &Value) -> Vec<String> {
     let mut merges = Vec::new();
-    if Path::new(tokenizer_path).exists()
-        && let Ok(content) = std::fs::read_to_string(tokenizer_path)
-            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&content)
-                && let Some(merges_arr) = v.get("model").and_then(|m| m.get("merges")).and_then(|m| m.as_array()) {
-                    for m_val in merges_arr {
-                        if let Some(pair) = m_val.as_array() {
-                            if pair.len() == 2
-                                && let (Some(a), Some(b)) = (pair[0].as_str(), pair[1].as_str()) {
-                                    merges.push(format!("{} {}", a, b));
-                                }
-                        } else if let Some(m_str) = m_val.as_str() {
-                            merges.push(m_str.to_string());
-                        }
-                    }
-                }
+    if let Some(pairs) = tokenizer.pointer("/model/merges").and_then(Value::as_array) {
+        for pair in pairs {
+            if let Some(parts) = pair.as_array()
+                && let [Value::String(a), Value::String(b)] = parts.as_slice()
+            {
+                merges.push(format!("{a} {b}"));
+            } else if let Some(s) = pair.as_str() {
+                merges.push(s.to_string());
+            }
+        }
+    }
     merges
 }
 
@@ -223,9 +217,17 @@ pub fn export_to_gguf(
 
     println!("Exporting Qwen2.5/Qwen3 model architecture to GGUF format at: '{}'...", gguf_path);
 
-    let vocab_tokens = load_vocab_tokens(tokenizer_path, config.vocab_size);
+    let tokenizer: Value = std::fs::read_to_string(tokenizer_path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let add_prefix_space = tokenizer
+        .pointer("/pre_tokenizer/add_prefix_space")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let vocab_tokens = load_vocab_tokens(&tokenizer, config.vocab_size);
     let token_types = load_vocab_token_types(config.vocab_size);
-    let vocab_merges = load_vocab_merges(tokenizer_path);
+    let vocab_merges = load_vocab_merges(&tokenizer);
 
     let mut named_tensors: Vec<NamedTensor> = Vec::new();
 
@@ -451,7 +453,7 @@ pub fn export_to_gguf(
         ("llama.rope.freq_base", GGUF_TYPE_FLOAT32, Box::new(move |w| { w.write_all(&config.rope_base.to_le_bytes())?; Ok(4) })),
         ("tokenizer.ggml.model", GGUF_TYPE_STRING, Box::new(|w| { Ok(write_gguf_string(w, "gpt2")? as u64) })),
         ("tokenizer.ggml.pre", GGUF_TYPE_STRING, Box::new(|w| { Ok(write_gguf_string(w, "gpt-2")? as u64) })),
-        ("tokenizer.ggml.add_prefix_space", GGUF_TYPE_BOOL, Box::new(|w| { w.write_all(&[1u8])?; Ok(1) })),
+        ("tokenizer.ggml.add_prefix_space", GGUF_TYPE_BOOL, Box::new(move |w| { w.write_all(&[u8::from(add_prefix_space)])?; Ok(1) })),
         ("tokenizer.ggml.add_bos_token", GGUF_TYPE_BOOL, Box::new(|w| { w.write_all(&[0u8])?; Ok(1) })),
         ("tokenizer.ggml.bos_token_id", GGUF_TYPE_UINT32, Box::new(|w| { w.write_all(&0u32.to_le_bytes())?; Ok(4) })),
         ("tokenizer.ggml.eos_token_id", GGUF_TYPE_UINT32, Box::new(|w| { w.write_all(&0u32.to_le_bytes())?; Ok(4) })),
@@ -496,8 +498,20 @@ pub fn export_to_gguf(
         })),
     ];
 
-    // RoPE context-extension metadata: only written when scaling is active, so
-    // unscaled exports keep the exact same key set as before.
+    // Older Noctámbulo exports implicitly used NFKC. Record an explicit opt-out
+    // separately from the GGUF space-prefix flag so the two stay independent.
+    if tokenizer.get("normalizer").is_some_and(Value::is_null) {
+        kv_pairs.push((
+            "noctambulo.tokenizer.nfkc",
+            GGUF_TYPE_BOOL,
+            Box::new(|w| {
+                w.write_all(&[0])?;
+                Ok(1)
+            }),
+        ));
+    }
+
+    // RoPE context-extension metadata is only written when scaling is active.
     if config.rope_kind() != crate::config::RopeScalingKind::None {
         let kind = config.rope_kind().as_str().to_string();
         let factor = config.rope_factor;

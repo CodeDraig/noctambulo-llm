@@ -715,7 +715,21 @@ pub(crate) fn param2(data: Vec<f32>, dims: [usize; 2], device: &Device) -> Param
 }
 
 /// Rebuild the custom BPE tokenizer JSON from GGUF `tokens`/`merges`.
-fn tokenizer_json(tokens: &[String], merges: &[String], token_types: Option<&[i32]>) -> Value {
+fn tokenizer_json(
+    tokens: &[String],
+    merges: &[String],
+    token_types: Option<&[i32]>,
+    metadata: &BTreeMap<String, GgufValue>,
+) -> Value {
+    // Missing flags retain the behavior of earlier Noctámbulo exports.
+    let add_prefix_space = !matches!(
+        metadata.get("tokenizer.ggml.add_prefix_space"),
+        Some(GgufValue::Bool(false))
+    );
+    let normalizer = match metadata.get("noctambulo.tokenizer.nfkc") {
+        Some(GgufValue::Bool(false)) => Value::Null,
+        _ => json!({ "type": "NFKC" }),
+    };
     let mut vocab = serde_json::Map::new();
     for (id, token) in tokens.iter().enumerate() {
         vocab.insert(token.clone(), json!(id));
@@ -759,22 +773,22 @@ fn tokenizer_json(tokens: &[String], merges: &[String], token_types: Option<&[i3
         "truncation": null,
         "padding": null,
         "added_tokens": added_tokens,
-        "normalizer": { "type": "NFKC" },
+        "normalizer": normalizer,
         "pre_tokenizer": {
             "type": "ByteLevel",
-            "add_prefix_space": true,
+            "add_prefix_space": add_prefix_space,
             "trim_offsets": true,
             "use_regex": true
         },
         "post_processor": {
             "type": "ByteLevel",
-            "add_prefix_space": true,
+            "add_prefix_space": add_prefix_space,
             "trim_offsets": true,
             "use_regex": true
         },
         "decoder": {
             "type": "ByteLevel",
-            "add_prefix_space": true,
+            "add_prefix_space": add_prefix_space,
             "trim_offsets": true,
             "use_regex": true
         },
@@ -1045,7 +1059,7 @@ pub fn import_gguf(
                  tokenization."
             );
         }
-        let tokenizer = tokenizer_json(&tokens, &merges, token_types.as_deref());
+        let tokenizer = tokenizer_json(&tokens, &merges, token_types.as_deref(), &gguf.metadata);
         std::fs::write(
             &tokenizer_path,
             serde_json::to_string(&tokenizer).map_err(|e| format!("tokenizer JSON: {e}"))?,
@@ -1345,6 +1359,48 @@ mod roundtrip_tests {
                        "ignore_merges": false, "vocab": map, "merges": [] }
         });
         std::fs::write(path, serde_json::to_string(&tok).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn gguf_legacy_tokenizer_defaults_keep_nfkc_and_prefix_space() {
+        let legacy = tokenizer_json(&[], &[], None, &BTreeMap::new());
+        assert_eq!(legacy["normalizer"]["type"], "NFKC");
+        assert_eq!(legacy["pre_tokenizer"]["add_prefix_space"], true);
+    }
+
+    #[test]
+    fn gguf_roundtrip_preserves_custom_tokenizer_text_and_ids() {
+        let dir = std::env::temp_dir().join(format!("noctambulo_gguf_bpe_{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let corpus = dir.join("ascii.txt");
+        let path = dir.join("tokenizer.json");
+        std::fs::write(&corpus, "small sample\nsmall sample\n").unwrap();
+        crate::data::train_custom_tokenizer(
+            corpus.to_str().unwrap(),
+            path.to_str().unwrap(),
+            512,
+        )
+        .unwrap();
+        let original = crate::data::LlmTokenizer::from_file(&path).unwrap();
+        let device = Device::flex();
+        let config = ModelConfig::new(original.vocab_size(), 16, 2, Some(1), 1, 8, 0.0, 0.0);
+        let gguf = crate::export::export_to_gguf_cli(
+            &config.init_model(&device),
+            &config,
+            path.to_str().unwrap(),
+            "bytes",
+            dir.to_str().unwrap(),
+            false,
+        )
+        .unwrap();
+        let out = dir.join("imported");
+        import_gguf(Path::new(&gguf), &out, false, &device, None).unwrap();
+        let imported =
+            crate::data::LlmTokenizer::from_file(out.join("custom_tokenizer.json")).unwrap();
+        let text = "small sample — Ｚ ﬁ e\u{301}\r\n🦉";
+        let ids = imported.encode(text).unwrap();
+        assert_eq!(imported.decode(&ids).unwrap(), text);
+        assert_eq!(ids, original.encode(text).unwrap());
     }
 
     #[test]

@@ -36,14 +36,19 @@ Getting our engine written in Rust (**Noctámbulo**) to export its modern 2026 a
   `llama.cpp` does not rely on external JSON files to read the words; it requires the entire tokenizer vocabulary to be serialized **inside the header of the binary `.gguf` file itself**.
 - **The Solution**:
   The function `load_vocab_tokens` was created in `src/export.rs` to read the tokenizer tokens, sort them by ID, and write them into the GGUF metadata using array types (`GGUF_TYPE_ARRAY`):
-  - `tokenizer.ggml.model` = `"llama"`
+  - `tokenizer.ggml.model` = `"gpt2"`
   - `tokenizer.ggml.tokens` = Array of strings with the tokens corresponding to the vocabulary.
 
 ---
 
-### 3. Simplified Vocabulary Mapping
-- **Technical Cause**:
-  Our BPE tokenizer trained in Rust (`tokenizers` crate) produces a byte-level vocabulary compatible with the `gpt2` model of `llama.cpp` (byte-level pre-tokenizer, byte-level decoder, NFKC normalizer). We declare the tokenization model as `"gpt2"` with pre-tokenizer `"gpt-2"`, which avoids the need to manually serialize merges and scores into GGUF metadata and guarantees direct, load-failure-free compatibility with `llama-cli` and LM Studio.
+### 3. Byte-level BPE and text reconstruction
+
+Noctámbulo declares the tokenizer model as `"gpt2"` and the pre-tokenizer
+as `"gpt-2"`. The exporter writes the vocabulary, merge pairs, scores and
+leading-space setting into the [GGUF metadata](doc/models/export.md).
+For new custom tokenizers, it also writes `noctambulo.tokenizer.nfkc = false`
+so importing the model back into Noctámbulo preserves the original Unicode
+spelling. Other readers may ignore this application-specific setting.
 
 ---
 
