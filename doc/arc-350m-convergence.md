@@ -1,5 +1,8 @@
 # 350M BF16 training on Arc B580 and Flex with dropout
 
+The [longer single-pass comparison on fresh text](arc-350m-fresh.md)
+records four completed 2,240-update Arc runs and the partial Flex reference.
+
 On December 18, 2026, **epoch-average training and validation losses fell
 in every epoch of all nine runs**. With native dropout, the Arc-trained
 checkpoints averaged **5.42441** nats per token on independent text. Flex
