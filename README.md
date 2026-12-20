@@ -252,10 +252,10 @@ doc/             architecture, training/, inference/, models/
 - **Fusion/autotune disabled by default**: Burn 0.22 returns wrong results when fusion and autotune are enabled together in cached decode (upstream `tracel-ai/burn#5257`, root cause `cubecl#1451` / `gfx-rs/wgpu#9523`). Both are opt-in Cargo features (`--features fusion`, `--features autotune`); fusion alone is exact here but gives no measurable training speedup. `NOCTAMBULO_CPU=1` still forces Flex for debugging.
 - Remote transport is unencrypted over WebSocket; use a token on trusted networks and Iroh for untrusted ones. The remote device receives the full tensor stream, so bandwidth matters.
 
-- Training and records are **f32 only** (the trainer rejects f16); f16 inference and f16/int8/q4 KV caches are supported.
+- Training supports f32 and BF16 mixed precision on compatible devices. Master weights, AdamW state and checkpoints stay in f32. The trainer rejects f16. Inference supports f16 and f16/int8/q4 KV caches.
 - GGUF import accepts f32/f16 and standard quantized tensors (Q4_0/Q4_1/Q5_0/Q5_1/Q8_0, Q2_K–Q6_K, Q8_K); IQ-quants are rejected with a clear error.
 - QK-norm architectures (Qwen3) and SentencePiece tokenizers are not supported yet.
-- The CUDA backend is compile-checked; validate it on your NVIDIA host before relying on it.
+- [CUDA BF16 training and inference](doc/cuda-bf16-benchmarks.md) were tested against Flex on an RTX 4090. The static CUDA entry in `devices` can omit BF16 even when the runtime supports it.
 - The web console is meant for trusted local networks: use `--token` when exposing it.
 
 ## License

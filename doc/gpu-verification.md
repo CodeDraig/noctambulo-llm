@@ -301,6 +301,8 @@ These measurements cover the small deterministic fixture. The
 models, up to 896 updates, native dropout and matched dropout masks.
 The [Arc B580 benchmarks](arc-bf16-benchmarks.md) compare 25M, 100M and
 350M models with Flex and document the VRAM and gradient clipping fixes.
+The [RTX 4090 benchmarks](cuda-bf16-benchmarks.md) measure CUDA before
+and after the clipping fix, with matched Arc runs and Flex parity checks.
 
 ### Reproduce the checks
 
