@@ -150,7 +150,7 @@ fn bf16_flex_dropout_modes() {
     check_dropout(Device::flex());
 }
 
-#[cfg(any(feature = "vulkan", feature = "rocm"))]
+#[cfg(any(feature = "vulkan", feature = "rocm", feature = "cuda"))]
 fn compare(device: Device) {
     fn close(label: &str, reference: &[f32], actual: &[f32], limit: f64) {
         assert_eq!(reference.len(), actual.len());
@@ -182,10 +182,36 @@ fn bf16_vulkan_matches_flex() {
     compare(Device::vulkan(burn::tensor::DeviceKind::DiscreteGpu(0)));
 }
 
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a CUDA GPU with BF16 matrix support"]
+fn bf16_cuda_matches_flex() {
+    compare(Device::cuda(0));
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a CUDA GPU with BF16 matrix support"]
+fn bf16_cuda_dropout_modes() {
+    check_dropout(Device::cuda(0));
+}
+
 #[cfg(feature = "vulkan")]
 #[test]
 #[ignore = "requires an Intel Arc B580 with Vulkan BF16 matrix support"]
 fn bf16_arc_clips_large_matrix_gradients_to_unit_norm() {
+    check_large_matrix_clipping(Device::vulkan(burn::tensor::DeviceKind::DiscreteGpu(0)));
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a CUDA GPU"]
+fn bf16_cuda_clips_large_matrix_gradients_to_unit_norm() {
+    check_large_matrix_clipping(Device::cuda(0));
+}
+
+#[cfg(any(feature = "vulkan", feature = "cuda"))]
+fn check_large_matrix_clipping(device: Device) {
     // A 350M feed-forward matrix. BF16 training keeps gradients in f32.
     let mut rng = crate::generate::XorshiftRng::new(4321);
     let data = (0..1408 * 3840)
@@ -201,14 +227,13 @@ fn bf16_arc_clips_large_matrix_gradients_to_unit_norm() {
             .sqrt()
     };
     let reference = clipped_norm(Device::flex());
-    let arc = Device::vulkan(burn::tensor::DeviceKind::DiscreteGpu(0));
-    let actual = clipped_norm(arc.clone());
+    let actual = clipped_norm(device.clone());
     assert!((reference - 1.0).abs() < 1e-5, "Flex {reference}");
     assert!(
         (actual - 1.0).abs() < 1e-5,
-        "Arc {actual}, Flex {reference}"
+        "{device:?} {actual}, Flex {reference}"
     );
-    assert_eq!(actual, clipped_norm(arc));
+    assert_eq!(actual, clipped_norm(device));
 }
 
 #[cfg(feature = "vulkan")]

@@ -96,17 +96,12 @@ impl GradientClipping {
     fn l2_norm<const D: usize>(&self, tensor: Tensor<D>) -> Tensor<1> {
         let squared = tensor.square();
         let sum = if matches!(self, Self::NormSingleAxis(_)) {
-            // On the Arc B580, flattening a large matrix into one reduction
-            // loses small terms and underestimates the norm. Sum each row
-            // first, then sum the row totals. Both passes keep a fixed
-            // reduction order without a global atomic sum.
-            #[cfg(feature = "vulkan")]
-            if D == 2
-                && squared
-                    .device()
-                    .identity()
-                    .is_some_and(|id| id.fingerprint == "spirv_32902_57867")
-            {
+            // CubeK's unit reduction gives each output to one worker. A
+            // flattened matrix leaves just one worker and a very long f32
+            // sum that loses small terms. Reduce rows in parallel, then
+            // sum the row totals to keep one coefficient per matrix.
+            #[cfg(any(feature = "cuda", feature = "vulkan"))]
+            if D == 2 && use_row_sums(squared.device().inner()) {
                 return squared.sum_dim(1).sum_dim(0).reshape([1]).sqrt();
             }
             squared.flatten::<1>(0, D - 1).sum_dim(0)
@@ -115,6 +110,25 @@ impl GradientClipping {
         };
         sum.sqrt()
     }
+}
+
+#[cfg(any(feature = "cuda", feature = "vulkan"))]
+fn use_row_sums(device: burn::tensor::Device) -> bool {
+    #[cfg(feature = "cuda")]
+    if matches!(
+        device.as_dispatch(),
+        burn::backend::DispatchDevice::Cube(burn::backend::CubeDevice::Cuda(_))
+    ) {
+        return true;
+    }
+    #[cfg(feature = "vulkan")]
+    if device
+        .identity()
+        .is_some_and(|id| id.fingerprint == "spirv_32902_57867")
+    {
+        return true;
+    }
+    false
 }
 
 #[cfg(test)]
