@@ -209,23 +209,25 @@ struct RemoteServerArgs {
 enum TokenizerAlgorithm {
     Bpe,
     Hybrid,
+    /// Learn hybrid merges and enforce the same surface cuts when encoding.
+    HybridBoundary,
 }
 
 #[derive(Args)]
 struct TrainTokenizerArgs {
-    /// Vocabulary training method. Both produce standard byte-level BPE JSON.
+    /// Vocabulary training and encoding method.
     #[arg(long, value_enum, default_value = "bpe")]
     algorithm: TokenizerAlgorithm,
     /// Destination for the trained tokenizer
     #[arg(long, default_value = "custom_tokenizer.json")]
     output: String,
-    /// Hybrid only: one author label per source, in source order
+    /// One author label per source, in source order (both hybrids)
     #[arg(long, value_delimiter = ',')]
     authors: Vec<String>,
-    /// Hybrid only: one genre label per source, in source order
+    /// One genre label per source, in source order (both hybrids)
     #[arg(long, value_delimiter = ',')]
     genres: Vec<String>,
-    /// Hybrid only: surface-form TSV to override or extend English analyses
+    /// Surface-form TSV to override or extend English analyses (both hybrids)
     #[arg(long)]
     lexicon: Option<PathBuf>,
     /// HF dataset repo ID(s) (comma-separated, e.g. roneneldan/TinyStories)
@@ -237,8 +239,12 @@ struct TrainTokenizerArgs {
     /// Target file name inside HF dataset repo
     #[arg(long, default_value = "TinyStories-train.txt")]
     dataset_file: String,
-    /// Vocabulary size (at least 258 for all bytes and both special tokens)
-    #[arg(long, default_value_t = 8000)]
+    /// Vocabulary size (minimum 258, defaults to 8192 for hybrid-boundary)
+    #[arg(
+        long,
+        default_value_t = 8000,
+        default_value_if("algorithm", "hybrid-boundary", "8192")
+    )]
     vocab_size: usize,
     /// Mix weights per source (comma-separated, same order as --file).
     /// When set, sources are mixed probabilistically by these proportions.
@@ -617,11 +623,13 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     match cli.command {
         Commands::TrainTokenizer(args) => {
-            let hybrid = args.algorithm == TokenizerAlgorithm::Hybrid;
+            let hybrid = args.algorithm != TokenizerAlgorithm::Bpe;
             if !hybrid
                 && (!args.authors.is_empty() || !args.genres.is_empty() || args.lexicon.is_some())
             {
-                return Err("--authors, --genres and --lexicon require --algorithm hybrid".into());
+                return Err(
+                    "--authors, --genres and --lexicon require hybrid or hybrid-boundary".into(),
+                );
             }
             if hybrid && (!args.weights.is_empty() || args.max_chars != 0) {
                 return Err("Hybrid training needs separate sources. Omit --weights and --max-chars, which mix sources before BPE training.".into());
@@ -665,6 +673,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     &args.genres,
                     args.lexicon.as_deref(),
                     args.vocab_size,
+                    args.algorithm == TokenizerAlgorithm::HybridBoundary,
                     Path::new(&args.output),
                 );
             }
@@ -1609,6 +1618,22 @@ fn rand_like_token() -> u128 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boundary_hybrid_defaults_to_8192_without_changing_previous_defaults() {
+        let size = |algorithm: &str| {
+            let cli =
+                Cli::try_parse_from(["noctambulo", "train-tokenizer", "--algorithm", algorithm])
+                    .unwrap();
+            let Commands::TrainTokenizer(args) = cli.command else {
+                unreachable!()
+            };
+            args.vocab_size
+        };
+        assert_eq!(size("bpe"), 8000);
+        assert_eq!(size("hybrid"), 8000);
+        assert_eq!(size("hybrid-boundary"), 8192);
+    }
 
     #[test]
     fn test_arch_presets_and_overrides() {

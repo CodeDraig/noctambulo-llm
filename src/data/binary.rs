@@ -18,8 +18,8 @@ fn fnv1a64(bytes: &[u8], mut hash: u64) -> u64 {
 }
 
 /// Deterministic fingerprint of a tokenizer vocabulary (`id -> token` pairs in
-/// id order). Stored in `.bin` datasets so a tokenizer swap cannot silently
-/// corrupt training data.
+/// id order), plus the boundary rules when present. Existing vocabularies
+/// retain their original fingerprints so their v2 datasets remain usable.
 pub fn tokenizer_vocab_hash(tokenizer: &LlmTokenizer) -> u64 {
     let vocab = tokenizer.inner().get_vocab(true);
     let mut entries: Vec<(u32, &str)> = vocab
@@ -33,6 +33,16 @@ pub fn tokenizer_vocab_hash(tokenizer: &LlmTokenizer) -> u64 {
     for (id, token) in entries {
         hash = fnv1a64(&id.to_le_bytes(), hash);
         hash = fnv1a64(token.as_bytes(), hash);
+    }
+    if let Some(pre @ super::hybrid::RuntimePreTokenizer::NoctambuloBoundaryV1 { .. }) =
+        tokenizer.inner().get_pre_tokenizer()
+    {
+        // The two hybrids deliberately share IDs. Include the versioned,
+        // sorted cuts so even a different lexicon cannot reuse stale tokens.
+        hash = fnv1a64(
+            &serde_json::to_vec(pre).expect("string-only boundary rules"),
+            hash,
+        );
     }
     hash
 }

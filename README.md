@@ -156,6 +156,10 @@ For a new English model, `train-tokenizer --algorithm hybrid` learns
 byte-level BPE merges using morphology and source diversity. Ordinary BPE
 remains the default. See the [trained 8,192-entry tokenizer and verb-pair
 comparison](doc/training/hybrid-tokenizer.md) for files and reproduction steps.
+The [boundary-only hybrid](doc/training/boundary-hybrid.md) keeps those
+8,192 IDs and applies the English cuts during encoding as well. Use
+`--algorithm hybrid-boundary` to train it or copy the packaged JSON to a
+fresh run directory and prepare new datasets.
 Keep existing checkpoints with their original tokenizer.
 
 ### Web console

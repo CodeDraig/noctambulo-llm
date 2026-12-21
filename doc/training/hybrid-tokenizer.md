@@ -11,6 +11,9 @@ reconstructed **16 of 16 works**. It used **3.22% more tokens** than ordinary
 had exactly the same stem token followed by `ed` or `ing`. Across the full
 verb list, fewer pairs had equal token counts.
 
+The [boundary-only follow-up](boundary-hybrid.md) reuses this exact
+vocabulary and merge order, enforcing surface cuts during encoding.
+
 ## Data and Feature Contracts
 
 Both tokenizers saw the same 6,186,954 bytes. The training books, in order,

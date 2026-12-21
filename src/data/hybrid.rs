@@ -1,6 +1,8 @@
-//! English morphology and source diversity affect training only. The output
-//! is an ordinary byte-level BPE model with ranked merges.
+//! Both English hybrids learn identical BPE merges. The boundary variant
+//! also applies the surface cuts when encoding new text.
+mod boundary;
 use super::tokenizer::{byte_tokenizer, byte_trainer};
+pub(crate) use boundary::{BOUNDARY_TYPE, RuntimePreTokenizer};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
@@ -15,6 +17,23 @@ const ENGLISH: &str = include_str!("../../tokenizers/english-hybrid/morphology.t
 type Lexicon = HashMap<String, Vec<usize>>;
 type Occurrences = Vec<(usize, u64)>; // (source index, occurrences in source)
 
+// Only literal ASCII spellings admit byte cuts. Never accept an offset
+// from a file directly, particularly one that could split a UTF-8 sequence.
+fn parse_form(parts: &str) -> Option<(String, Vec<usize>)> {
+    let mut spelling = String::with_capacity(parts.len());
+    let mut cuts = Vec::new();
+    for part in parts.split('|') {
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_lowercase()) {
+            return None;
+        }
+        if !spelling.is_empty() {
+            cuts.push(spelling.len());
+        }
+        spelling.push_str(part);
+    }
+    Some((spelling, cuts))
+}
+
 fn add_analyses(lexicon: &mut Lexicon, data: &str) -> Result<()> {
     let mut seen = HashSet::new();
     for (line, row) in data.lines().enumerate() {
@@ -22,24 +41,18 @@ fn add_analyses(lexicon: &mut Lexicon, data: &str) -> Result<()> {
             continue;
         }
         let (word, parts) = row.split_once('\t').unwrap_or_default();
-        if word.is_empty()
-            || !word.bytes().all(|b| b.is_ascii_lowercase())
-            || parts.split('|').any(str::is_empty)
-            || parts.replace('|', "") != word
-            || !seen.insert(word)
+        if let Some((spelling, cuts)) = parse_form(parts)
+            && spelling == word
+            && seen.insert(word)
         {
+            lexicon.insert(spelling, cuts);
+        } else {
             return Err(format!(
                 "Invalid or duplicate morphology on line {}: {row}",
                 line + 1
             )
             .into());
         }
-        let cuts = parts
-            .match_indices('|')
-            .enumerate()
-            .map(|(i, (pos, _))| pos - i)
-            .collect();
-        lexicon.insert(word.to_owned(), cuts);
     }
     Ok(())
 }
@@ -162,6 +175,7 @@ pub fn train(
     genres: &[String],
     overrides: Option<&Path>,
     vocab_size: usize,
+    enforce_boundaries: bool,
     output: &Path,
 ) -> Result<()> {
     let trainer = byte_trainer(vocab_size)?;
@@ -190,7 +204,15 @@ pub fn train(
         &counts.into_iter().map(|(s, n)| (s.into(), n)).collect(),
         &mut model,
     )?;
-    let mut tokenizer = byte_tokenizer(model)?;
+    // Choose the encoding policy only after all merges and IDs are fixed.
+    let pre = if enforce_boundaries {
+        RuntimePreTokenizer::NoctambuloBoundaryV1 {
+            boundaries: lexicon,
+        }
+    } else {
+        RuntimePreTokenizer::Standard(ByteLevel::default().add_prefix_space(false).into())
+    };
+    let mut tokenizer = byte_tokenizer(model, pre)?;
     tokenizer.add_special_tokens(special)?;
     tokenizer.save(output, true)?;
     println!(

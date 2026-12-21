@@ -221,10 +221,20 @@ pub fn export_to_gguf(
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
-    let add_prefix_space = tokenizer
-        .pointer("/pre_tokenizer/add_prefix_space")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let boundary = tokenizer
+        .pointer("/pre_tokenizer/type")
+        .and_then(Value::as_str)
+        == Some(crate::data::hybrid::BOUNDARY_TYPE);
+    let pre = if boundary {
+        crate::data::hybrid::BOUNDARY_TYPE
+    } else {
+        "gpt-2"
+    };
+    let add_prefix_space = !boundary
+        && tokenizer
+            .pointer("/pre_tokenizer/add_prefix_space")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
     let vocab_tokens = load_vocab_tokens(&tokenizer, config.vocab_size);
     let token_types = load_vocab_token_types(config.vocab_size);
     let vocab_merges = load_vocab_merges(&tokenizer);
@@ -452,7 +462,7 @@ pub fn export_to_gguf(
         ("llama.attention.layer_norm_rms_epsilon", GGUF_TYPE_FLOAT32, Box::new(move |w| { w.write_all(&config.rms_norm_eps.to_le_bytes())?; Ok(4) })),
         ("llama.rope.freq_base", GGUF_TYPE_FLOAT32, Box::new(move |w| { w.write_all(&config.rope_base.to_le_bytes())?; Ok(4) })),
         ("tokenizer.ggml.model", GGUF_TYPE_STRING, Box::new(|w| { Ok(write_gguf_string(w, "gpt2")? as u64) })),
-        ("tokenizer.ggml.pre", GGUF_TYPE_STRING, Box::new(|w| { Ok(write_gguf_string(w, "gpt-2")? as u64) })),
+        ("tokenizer.ggml.pre", GGUF_TYPE_STRING, Box::new(move |w| { Ok(write_gguf_string(w, pre)? as u64) })),
         ("tokenizer.ggml.add_prefix_space", GGUF_TYPE_BOOL, Box::new(move |w| { w.write_all(&[u8::from(add_prefix_space)])?; Ok(1) })),
         ("tokenizer.ggml.add_bos_token", GGUF_TYPE_BOOL, Box::new(|w| { w.write_all(&[0u8])?; Ok(1) })),
         ("tokenizer.ggml.bos_token_id", GGUF_TYPE_UINT32, Box::new(|w| { w.write_all(&0u32.to_le_bytes())?; Ok(4) })),
@@ -508,6 +518,15 @@ pub fn export_to_gguf(
                 w.write_all(&[0])?;
                 Ok(1)
             }),
+        ));
+    }
+
+    if boundary {
+        let cuts = serde_json::to_string(&tokenizer["pre_tokenizer"]["boundaries"])?;
+        kv_pairs.push((
+            "noctambulo.tokenizer.boundaries",
+            GGUF_TYPE_STRING,
+            Box::new(move |w| Ok(write_gguf_string(w, &cuts)? as u64)),
         ));
     }
 

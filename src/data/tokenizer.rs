@@ -16,10 +16,19 @@ use crate::tui;
 
 use super::binary::{is_binary_file, load_tokens_from_binary, tokenizer_vocab_hash};
 use super::document::DocumentStream;
+use super::hybrid::RuntimePreTokenizer;
 use super::mix::MultiSourceDocumentStream;
 
+pub(super) type RuntimeTokenizer = tokenizers::TokenizerImpl<
+    tokenizers::ModelWrapper,
+    NormalizerWrapper,
+    RuntimePreTokenizer,
+    tokenizers::PostProcessorWrapper,
+    tokenizers::DecoderWrapper,
+>;
+
 pub struct LlmTokenizer {
-    pub(crate) tokenizer: Tokenizer,
+    tokenizer: RuntimeTokenizer,
 }
 
 /// UTF-8-safe incremental decoder used by streaming generation: token ids are
@@ -29,7 +38,7 @@ pub struct LlmDecodeStream<'a> {
         'a,
         tokenizers::ModelWrapper,
         tokenizers::NormalizerWrapper,
-        tokenizers::PreTokenizerWrapper,
+        RuntimePreTokenizer,
         tokenizers::PostProcessorWrapper,
         tokenizers::DecoderWrapper,
     >,
@@ -102,7 +111,7 @@ fn hash_document(text: &str) -> u64 {
 }
 
 impl LlmTokenizer {
-    pub(crate) fn inner(&self) -> &Tokenizer {
+    pub(crate) fn inner(&self) -> &RuntimeTokenizer {
         &self.tokenizer
     }
 
@@ -116,13 +125,16 @@ impl LlmTokenizer {
     pub fn from_file<P: AsRef<Path>>(
         path: P,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let tokenizer = Tokenizer::from_file(path.as_ref())
+        let tokenizer = RuntimeTokenizer::from_file(path.as_ref())
             .map_err(|e| format!("Failed to load tokenizer from file: {}", e))?;
         // Legacy checkpoints depend on these IDs. Inserting missing bytes here
         // would change the model's vocabulary, so leave the file intact.
         if matches!(
             tokenizer.get_pre_tokenizer(),
-            Some(PreTokenizerWrapper::ByteLevel(_))
+            Some(
+                RuntimePreTokenizer::Standard(PreTokenizerWrapper::ByteLevel(_))
+                    | RuntimePreTokenizer::NoctambuloBoundaryV1 { .. }
+            )
         ) && tokenizer.token_to_id("<|endoftext|>") == Some(0)
             && tokenizer.token_to_id("<|padding|>") == Some(1)
         {
@@ -527,16 +539,18 @@ pub(super) fn byte_trainer(vocab_size: usize) -> tokenizers::Result<BpeTrainer> 
         .build())
 }
 
-type ByteTokenizer =
-    tokenizers::TokenizerImpl<BPE, NormalizerWrapper, ByteLevel, ByteLevel, ByteLevel>;
+type ByteTokenizer<P> = tokenizers::TokenizerImpl<BPE, NormalizerWrapper, P, ByteLevel, ByteLevel>;
 
-pub(super) fn byte_tokenizer(model: BPE) -> tokenizers::Result<ByteTokenizer> {
+pub(super) fn byte_tokenizer<P: tokenizers::PreTokenizer>(
+    model: BPE,
+    pre: P,
+) -> tokenizers::Result<ByteTokenizer<P>> {
     // Preserve the original UTF-8, including leading whitespace and distinct
     // Unicode spellings. Neither a synthetic prefix nor NFKC is reversible.
     let bytes = ByteLevel::default().add_prefix_space(false);
     TokenizerBuilder::default()
         .with_model(model)
-        .with_pre_tokenizer(Some(bytes))
+        .with_pre_tokenizer(Some(pre))
         .with_post_processor(Some(bytes))
         .with_decoder(Some(bytes))
         .build()
@@ -553,7 +567,8 @@ pub fn train_custom_tokenizer(
         "Training custom BPE tokenizer on '{}' (vocab size: {})...",
         corpus_path, vocab_size
     );
-    let mut tokenizer_impl = byte_tokenizer(BPE::default())?;
+    let mut tokenizer_impl =
+        byte_tokenizer(BPE::default(), ByteLevel::default().add_prefix_space(false))?;
 
     tokenizer_impl
         .train_from_files(&mut trainer, vec![corpus_path.to_string()])

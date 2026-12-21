@@ -5,7 +5,9 @@
 The `train-tokenizer` subcommand allows training a **Byte-Level Byte-Pair Encoding (BPE)** tokenizer adapted to the specific vocabulary and domain of your training dataset.
 
 The default algorithm is ordinary BPE. The [English hybrid trainer](hybrid-tokenizer.md)
-also uses morphology and source diversity when learning merges. Both write
+also uses morphology and source diversity when learning merges. The
+[boundary-only hybrid](boundary-hybrid.md) applies the same cuts when encoding
+text with Noctámbulo. All three write
 `custom_tokenizer.json` by default. Use `--output` to keep vocabularies separate.
 The [trained English hybrid](../../tokenizers/english-hybrid/custom_tokenizer.json)
 has 8,192 entries and works with the existing tokenizer loader.
@@ -18,13 +20,13 @@ has 8,192 entries and works with the existing tokenizer loader.
 | :--- | :--- | :--- | :--- |
 | `--dataset <repo>` | `Vec<String>` (comma-separated) | `[]` | Hugging Face repository identifier(s) (e.g. `roneneldan/TinyStories`). Multiple repositories can be combined to build the corpus. |
 | `--file <paths>` | Comma-separated paths | Omitted | Local text files in source order. Hybrid counts each file separately. |
-| `--algorithm` | `bpe` or `hybrid` | `bpe` | Select how to learn the vocabulary. |
+| `--algorithm` | `bpe`, `hybrid`, `hybrid-boundary` | `bpe` | Select training and encoding rules. |
 | `--output` | Path | `custom_tokenizer.json` | Where to write the tokenizer. The parent directory must exist. |
-| `--authors`, `--genres` | Comma-separated labels | Omitted | Hybrid only. One label per source for each supplied list, datasets first and then local files. |
-| `--lexicon` | Path | Omitted | Hybrid only. TSV overrides for the built-in English lexicon. |
+| `--authors`, `--genres` | Comma-separated labels | Omitted | Both hybrids accept one label per source for each supplied list, datasets first and then local files. |
+| `--lexicon` | Path | Omitted | Both hybrids accept TSV overrides for the English lexicon. The boundary variant stores the resulting cuts in its JSON. |
 | `--weights`, `--max-chars` | Weights and limit | No mixing limit | Standard BPE only. Mix sources with the given weights and optional character limit. |
 | `--dataset-file <filename>` | `String` | `TinyStories-train.txt` | Name of the target file to download from the Hugging Face repository. |
-| `--vocab-size <n>` | `usize` | `8000` | Target vocabulary size, including all 256 bytes and two special tokens. Minimum 258. |
+| `--vocab-size <n>` | `usize` | `8192` for `hybrid-boundary`, otherwise `8000` | Target vocabulary size, including all 256 bytes and two special tokens. Minimum 258. |
 
 ---
 
@@ -77,7 +79,7 @@ Noctámbulo looks for `custom_tokenizer.json` in the working directory during da
 
 - The BPE merge map (*merges*).
 - The token-to-ID and ID-to-token vocabulary table.
-- The pre-tokenization rules (splitting on whitespace and punctuation).
+- The pre-tokenization rules, including the English cuts for `hybrid-boundary`.
 - The decoder, normalization settings and special token configuration.
 
 ---
