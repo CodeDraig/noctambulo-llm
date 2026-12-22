@@ -1,0 +1,9 @@
+key,enabld,enable,enabled,enables,enabling,hits_train,hits_validation
+hybrid-8192,␣enab|ld,␣enable,␣enabled,␣enable|s,␣enab|ling,1056,19
+boundary-8192,␣enab|ld,␣enable,␣enabled,␣enable|s,␣enab|ling,1056,19
+hybrid-12288,␣enab|ld,␣enable,␣enabled,␣enable|s,␣enab|ling,1056,19
+boundary-12288,␣enab|ld,␣enable,␣enabled,␣enable|s,␣enab|ling,1056,19
+hybrid-16384,␣enab|ld,␣enable,␣enabled,␣enables,␣enab|ling,1056,19
+boundary-16384,␣enab|ld,␣enable,␣enabled,␣enables,␣enab|ling,1056,19
+hybrid-32768,␣enab|ld,␣enable,␣enabled,␣enables,␣enabling,0,3
+boundary-32768,␣enab|ld,␣enable,␣enabled,␣enables,␣enabling,0,3

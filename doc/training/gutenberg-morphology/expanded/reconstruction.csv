@@ -1,0 +1,193 @@
+key,title,id,bytes,tokens,same,stream_same,dataset_tokens,dataset_same,raw_bytes,raw_tokens,raw_same,raw_stream_same
+bpe-8192,King James Bible,10,4143894,1136092,true,true,1136092,true,4455950,1451214,true,true
+bpe-8192,Alice’s Adventures in Wonderland,11,149089,39199,true,true,39199,true,174311,53334,true,true
+bpe-8192,Pride and Prejudice,1342,692415,166113,true,true,166113,true,772386,222682,true,true
+bpe-8192,Les Misérables,135,3214708,850675,true,true,850675,true,3369207,1030903,true,true
+bpe-8192,Hamlet,1524,176975,54344,true,true,54344,true,206895,74252,true,true
+bpe-8192,The Adventures of Sherlock Holmes,1661,572332,144489,true,true,144489,true,607606,177114,true,true
+bpe-8192,The Raven,17192,6270,1752,true,true,1752,true,66484,23129,true,true
+bpe-8192,The Yellow Wallpaper,1952,31586,8301,true,true,8301,true,52571,16434,true,true
+bpe-8192,The Tell-Tale Heart,2148,11312,2885,true,true,2885,true,638474,210035,true,true
+bpe-8192,War and Peace,2600,3252909,826784,true,true,826784,true,3359610,982069,true,true
+bpe-8192,Moby-Dick,2701,1225791,332079,true,true,332079,true,1276315,391427,true,true
+bpe-8192,Strange Case of Dr Jekyll and Mr Hyde,43,140354,35814,true,true,35814,true,163495,48413,true,true
+bpe-8192,A Christmas Carol,46,157042,42371,true,true,42371,true,182250,57500,true,true
+bpe-8192,The Great Gatsby,64317,277458,71948,true,true,71948,true,306553,92535,true,true
+bpe-8192,Frankenstein,84,420105,100033,true,true,100033,true,448885,124989,true,true
+bpe-8192,A Tale of Two Cities,98,766033,196821,true,true,196821,true,807197,238206,true,true
+hybrid-8192,King James Bible,10,4143894,1164450,true,true,1164450,true,4455950,1470714,true,true
+hybrid-8192,Alice’s Adventures in Wonderland,11,149089,40862,true,true,40862,true,174311,54946,true,true
+hybrid-8192,Pride and Prejudice,1342,692415,174908,true,true,174908,true,772386,230232,true,true
+hybrid-8192,Les Misérables,135,3214708,883546,true,true,883546,true,3369207,1057384,true,true
+hybrid-8192,Hamlet,1524,176975,54201,true,true,54201,true,206895,74221,true,true
+hybrid-8192,The Adventures of Sherlock Holmes,1661,572332,150727,true,true,150727,true,607606,182428,true,true
+hybrid-8192,The Raven,17192,6270,1806,true,true,1806,true,66484,23537,true,true
+hybrid-8192,The Yellow Wallpaper,1952,31586,8585,true,true,8585,true,52571,16846,true,true
+hybrid-8192,The Tell-Tale Heart,2148,11312,3069,true,true,3069,true,638474,216842,true,true
+hybrid-8192,War and Peace,2600,3252909,867780,true,true,867780,true,3359610,1017139,true,true
+hybrid-8192,Moby-Dick,2701,1225791,343587,true,true,343587,true,1276315,400842,true,true
+hybrid-8192,Strange Case of Dr Jekyll and Mr Hyde,43,140354,37343,true,true,37343,true,163495,49800,true,true
+hybrid-8192,A Christmas Carol,46,157042,43948,true,true,43948,true,182250,58882,true,true
+hybrid-8192,The Great Gatsby,64317,277458,75734,true,true,75734,true,306553,96041,true,true
+hybrid-8192,Frankenstein,84,420105,105992,true,true,105992,true,448885,130080,true,true
+hybrid-8192,A Tale of Two Cities,98,766033,205080,true,true,205080,true,807197,245274,true,true
+boundary-8192,King James Bible,10,4143894,1163450,true,true,1163450,true,4455950,1470652,true,true
+boundary-8192,Alice’s Adventures in Wonderland,11,149089,40805,true,true,40805,true,174311,54926,true,true
+boundary-8192,Pride and Prejudice,1342,692415,173802,true,true,173802,true,772386,229386,true,true
+boundary-8192,Les Misérables,135,3214708,880763,true,true,880763,true,3369207,1055827,true,true
+boundary-8192,Hamlet,1524,176975,54280,true,true,54280,true,206895,74325,true,true
+boundary-8192,The Adventures of Sherlock Holmes,1661,572332,150209,true,true,150209,true,607606,182120,true,true
+boundary-8192,The Raven,17192,6270,1806,true,true,1806,true,66484,23547,true,true
+boundary-8192,The Yellow Wallpaper,1952,31586,8571,true,true,8571,true,52571,16844,true,true
+boundary-8192,The Tell-Tale Heart,2148,11312,3034,true,true,3034,true,638474,216169,true,true
+boundary-8192,War and Peace,2600,3252909,863335,true,true,863335,true,3359610,1014009,true,true
+boundary-8192,Moby-Dick,2701,1225791,343525,true,true,343525,true,1276315,401281,true,true
+boundary-8192,Strange Case of Dr Jekyll and Mr Hyde,43,140354,37160,true,true,37160,true,163495,49682,true,true
+boundary-8192,A Christmas Carol,46,157042,43816,true,true,43816,true,182250,58817,true,true
+boundary-8192,The Great Gatsby,64317,277458,75431,true,true,75431,true,306553,95839,true,true
+boundary-8192,Frankenstein,84,420105,105185,true,true,105185,true,448885,129516,true,true
+boundary-8192,A Tale of Two Cities,98,766033,204529,true,true,204529,true,807197,244949,true,true
+bpe-12288,King James Bible,10,4143894,1092099,true,true,1092099,true,4455950,1396716,true,true
+bpe-12288,Alice’s Adventures in Wonderland,11,149089,38119,true,true,38119,true,174311,51853,true,true
+bpe-12288,Pride and Prejudice,1342,692415,160202,true,true,160202,true,772386,215566,true,true
+bpe-12288,Les Misérables,135,3214708,810541,true,true,810541,true,3369207,988105,true,true
+bpe-12288,Hamlet,1524,176975,51984,true,true,51984,true,206895,71517,true,true
+bpe-12288,The Adventures of Sherlock Holmes,1661,572332,139524,true,true,139524,true,607606,171496,true,true
+bpe-12288,The Raven,17192,6270,1648,true,true,1648,true,66484,22176,true,true
+bpe-12288,The Yellow Wallpaper,1952,31586,8036,true,true,8036,true,52571,15857,true,true
+bpe-12288,The Tell-Tale Heart,2148,11312,2792,true,true,2792,true,638474,203371,true,true
+bpe-12288,War and Peace,2600,3252909,786725,true,true,786725,true,3359610,940340,true,true
+bpe-12288,Moby-Dick,2701,1225791,315672,true,true,315672,true,1276315,374560,true,true
+bpe-12288,Strange Case of Dr Jekyll and Mr Hyde,43,140354,34694,true,true,34694,true,163495,46930,true,true
+bpe-12288,A Christmas Carol,46,157042,40770,true,true,40770,true,182250,55443,true,true
+bpe-12288,The Great Gatsby,64317,277458,69177,true,true,69177,true,306553,89370,true,true
+bpe-12288,Frankenstein,84,420105,95185,true,true,95185,true,448885,119717,true,true
+bpe-12288,A Tale of Two Cities,98,766033,189570,true,true,189570,true,807197,230298,true,true
+hybrid-12288,King James Bible,10,4143894,1122568,true,true,1122568,true,4455950,1417270,true,true
+hybrid-12288,Alice’s Adventures in Wonderland,11,149089,39964,true,true,39964,true,174311,53624,true,true
+hybrid-12288,Pride and Prejudice,1342,692415,170464,true,true,170464,true,772386,224407,true,true
+hybrid-12288,Les Misérables,135,3214708,850115,true,true,850115,true,3369207,1020495,true,true
+hybrid-12288,Hamlet,1524,176975,51801,true,true,51801,true,206895,71435,true,true
+hybrid-12288,The Adventures of Sherlock Holmes,1661,572332,146627,true,true,146627,true,607606,177564,true,true
+hybrid-12288,The Raven,17192,6270,1710,true,true,1710,true,66484,22774,true,true
+hybrid-12288,The Yellow Wallpaper,1952,31586,8416,true,true,8416,true,52571,16402,true,true
+hybrid-12288,The Tell-Tale Heart,2148,11312,2999,true,true,2999,true,638474,211419,true,true
+hybrid-12288,War and Peace,2600,3252909,837780,true,true,837780,true,3359610,984148,true,true
+hybrid-12288,Moby-Dick,2701,1225791,329839,true,true,329839,true,1276315,385970,true,true
+hybrid-12288,Strange Case of Dr Jekyll and Mr Hyde,43,140354,36334,true,true,36334,true,163495,48378,true,true
+hybrid-12288,A Christmas Carol,46,157042,42730,true,true,42730,true,182250,57237,true,true
+hybrid-12288,The Great Gatsby,64317,277458,73174,true,true,73174,true,306553,92999,true,true
+hybrid-12288,Frankenstein,84,420105,102559,true,true,102559,true,448885,125975,true,true
+hybrid-12288,A Tale of Two Cities,98,766033,199287,true,true,199287,true,807197,238614,true,true
+boundary-12288,King James Bible,10,4143894,1122133,true,true,1122133,true,4455950,1417957,true,true
+boundary-12288,Alice’s Adventures in Wonderland,11,149089,39950,true,true,39950,true,174311,53664,true,true
+boundary-12288,Pride and Prejudice,1342,692415,169717,true,true,169717,true,772386,223915,true,true
+boundary-12288,Les Misérables,135,3214708,847621,true,true,847621,true,3369207,1019258,true,true
+boundary-12288,Hamlet,1524,176975,51888,true,true,51888,true,206895,71558,true,true
+boundary-12288,The Adventures of Sherlock Holmes,1661,572332,146612,true,true,146612,true,607606,177796,true,true
+boundary-12288,The Raven,17192,6270,1710,true,true,1710,true,66484,22796,true,true
+boundary-12288,The Yellow Wallpaper,1952,31586,8407,true,true,8407,true,52571,16417,true,true
+boundary-12288,The Tell-Tale Heart,2148,11312,2981,true,true,2981,true,638474,210850,true,true
+boundary-12288,War and Peace,2600,3252909,833714,true,true,833714,true,3359610,981221,true,true
+boundary-12288,Moby-Dick,2701,1225791,329451,true,true,329451,true,1276315,386205,true,true
+boundary-12288,Strange Case of Dr Jekyll and Mr Hyde,43,140354,36162,true,true,36162,true,163495,48287,true,true
+boundary-12288,A Christmas Carol,46,157042,42594,true,true,42594,true,182250,57178,true,true
+boundary-12288,The Great Gatsby,64317,277458,73021,true,true,73021,true,306553,92961,true,true
+boundary-12288,Frankenstein,84,420105,101799,true,true,101799,true,448885,125491,true,true
+boundary-12288,A Tale of Two Cities,98,766033,198766,true,true,198766,true,807197,238364,true,true
+bpe-16384,King James Bible,10,4143894,1068295,true,true,1068295,true,4455950,1367076,true,true
+bpe-16384,Alice’s Adventures in Wonderland,11,149089,37472,true,true,37472,true,174311,50911,true,true
+bpe-16384,Pride and Prejudice,1342,692415,157164,true,true,157164,true,772386,211356,true,true
+bpe-16384,Les Misérables,135,3214708,788203,true,true,788203,true,3369207,963434,true,true
+bpe-16384,Hamlet,1524,176975,50551,true,true,50551,true,206895,69852,true,true
+bpe-16384,The Adventures of Sherlock Holmes,1661,572332,136542,true,true,136542,true,607606,168029,true,true
+bpe-16384,The Raven,17192,6270,1574,true,true,1574,true,66484,21567,true,true
+bpe-16384,The Yellow Wallpaper,1952,31586,7901,true,true,7901,true,52571,15558,true,true
+bpe-16384,The Tell-Tale Heart,2148,11312,2725,true,true,2725,true,638474,199274,true,true
+bpe-16384,War and Peace,2600,3252909,766138,true,true,766138,true,3359610,917681,true,true
+bpe-16384,Moby-Dick,2701,1225791,305377,true,true,305377,true,1276315,363444,true,true
+bpe-16384,Strange Case of Dr Jekyll and Mr Hyde,43,140354,33912,true,true,33912,true,163495,45883,true,true
+bpe-16384,A Christmas Carol,46,157042,39896,true,true,39896,true,182250,54256,true,true
+bpe-16384,The Great Gatsby,64317,277458,67494,true,true,67494,true,306553,87416,true,true
+bpe-16384,Frankenstein,84,420105,92670,true,true,92670,true,448885,116809,true,true
+bpe-16384,A Tale of Two Cities,98,766033,184833,true,true,184833,true,807197,224934,true,true
+hybrid-16384,King James Bible,10,4143894,1102221,true,true,1102221,true,4455950,1393014,true,true
+hybrid-16384,Alice’s Adventures in Wonderland,11,149089,39512,true,true,39512,true,174311,52931,true,true
+hybrid-16384,Pride and Prejudice,1342,692415,167707,true,true,167707,true,772386,220479,true,true
+hybrid-16384,Les Misérables,135,3214708,832593,true,true,832593,true,3369207,1000063,true,true
+hybrid-16384,Hamlet,1524,176975,50649,true,true,50649,true,206895,70053,true,true
+hybrid-16384,The Adventures of Sherlock Holmes,1661,572332,144635,true,true,144635,true,607606,175013,true,true
+hybrid-16384,The Raven,17192,6270,1660,true,true,1660,true,66484,22258,true,true
+hybrid-16384,The Yellow Wallpaper,1952,31586,8312,true,true,8312,true,52571,16143,true,true
+hybrid-16384,The Tell-Tale Heart,2148,11312,2939,true,true,2939,true,638474,208243,true,true
+hybrid-16384,War and Peace,2600,3252909,821979,true,true,821979,true,3359610,965642,true,true
+hybrid-16384,Moby-Dick,2701,1225791,322324,true,true,322324,true,1276315,377402,true,true
+hybrid-16384,Strange Case of Dr Jekyll and Mr Hyde,43,140354,35710,true,true,35710,true,163495,47497,true,true
+hybrid-16384,A Christmas Carol,46,157042,42126,true,true,42126,true,182250,56330,true,true
+hybrid-16384,The Great Gatsby,64317,277458,71841,true,true,71841,true,306553,91346,true,true
+hybrid-16384,Frankenstein,84,420105,100672,true,true,100672,true,448885,123579,true,true
+hybrid-16384,A Tale of Two Cities,98,766033,196343,true,true,196343,true,807197,234875,true,true
+boundary-16384,King James Bible,10,4143894,1101881,true,true,1101881,true,4455950,1393780,true,true
+boundary-16384,Alice’s Adventures in Wonderland,11,149089,39527,true,true,39527,true,174311,53002,true,true
+boundary-16384,Pride and Prejudice,1342,692415,167258,true,true,167258,true,772386,220262,true,true
+boundary-16384,Les Misérables,135,3214708,830159,true,true,830159,true,3369207,998899,true,true
+boundary-16384,Hamlet,1524,176975,50737,true,true,50737,true,206895,70179,true,true
+boundary-16384,The Adventures of Sherlock Holmes,1661,572332,144343,true,true,144343,true,607606,174966,true,true
+boundary-16384,The Raven,17192,6270,1661,true,true,1661,true,66484,22280,true,true
+boundary-16384,The Yellow Wallpaper,1952,31586,8304,true,true,8304,true,52571,16162,true,true
+boundary-16384,The Tell-Tale Heart,2148,11312,2932,true,true,2932,true,638474,207822,true,true
+boundary-16384,War and Peace,2600,3252909,818631,true,true,818631,true,3359610,963318,true,true
+boundary-16384,Moby-Dick,2701,1225791,321929,true,true,321929,true,1276315,377639,true,true
+boundary-16384,Strange Case of Dr Jekyll and Mr Hyde,43,140354,35580,true,true,35580,true,163495,47442,true,true
+boundary-16384,A Christmas Carol,46,157042,42034,true,true,42034,true,182250,56314,true,true
+boundary-16384,The Great Gatsby,64317,277458,71673,true,true,71673,true,306553,91292,true,true
+boundary-16384,Frankenstein,84,420105,100159,true,true,100159,true,448885,123310,true,true
+boundary-16384,A Tale of Two Cities,98,766033,195988,true,true,195988,true,807197,234768,true,true
+bpe-32768,King James Bible,10,4143894,1014103,true,true,1014103,true,4455950,1306009,true,true
+bpe-32768,Alice’s Adventures in Wonderland,11,149089,36557,true,true,36557,true,174311,49397,true,true
+bpe-32768,Pride and Prejudice,1342,692415,152479,true,true,152479,true,772386,204595,true,true
+bpe-32768,Les Misérables,135,3214708,750119,true,true,750119,true,3369207,920152,true,true
+bpe-32768,Hamlet,1524,176975,47632,true,true,47632,true,206895,66383,true,true
+bpe-32768,The Adventures of Sherlock Holmes,1661,572332,132178,true,true,132178,true,607606,162480,true,true
+bpe-32768,The Raven,17192,6270,1487,true,true,1487,true,66484,20493,true,true
+bpe-32768,The Yellow Wallpaper,1952,31586,7692,true,true,7692,true,52571,14923,true,true
+bpe-32768,The Tell-Tale Heart,2148,11312,2642,true,true,2642,true,638474,192502,true,true
+bpe-32768,War and Peace,2600,3252909,735935,true,true,735935,true,3359610,882122,true,true
+bpe-32768,Moby-Dick,2701,1225791,288066,true,true,288066,true,1276315,344559,true,true
+bpe-32768,Strange Case of Dr Jekyll and Mr Hyde,43,140354,32563,true,true,32563,true,163495,43961,true,true
+bpe-32768,A Christmas Carol,46,157042,38434,true,true,38434,true,182250,52165,true,true
+bpe-32768,The Great Gatsby,64317,277458,64845,true,true,64845,true,306553,84051,true,true
+bpe-32768,Frankenstein,84,420105,89022,true,true,89022,true,448885,112044,true,true
+bpe-32768,A Tale of Two Cities,98,766033,178345,true,true,178345,true,807197,217012,true,true
+hybrid-32768,King James Bible,10,4143894,1054672,true,true,1054672,true,4455950,1339121,true,true
+hybrid-32768,Alice’s Adventures in Wonderland,11,149089,38652,true,true,38652,true,174311,51309,true,true
+hybrid-32768,Pride and Prejudice,1342,692415,164173,true,true,164173,true,772386,214524,true,true
+hybrid-32768,Les Misérables,135,3214708,804447,true,true,804447,true,3369207,965853,true,true
+hybrid-32768,Hamlet,1524,176975,48844,true,true,48844,true,206895,67592,true,true
+hybrid-32768,The Adventures of Sherlock Holmes,1661,572332,141495,true,true,141495,true,607606,170487,true,true
+hybrid-32768,The Raven,17192,6270,1600,true,true,1600,true,66484,21170,true,true
+hybrid-32768,The Yellow Wallpaper,1952,31586,8173,true,true,8173,true,52571,15452,true,true
+hybrid-32768,The Tell-Tale Heart,2148,11312,2875,true,true,2875,true,638474,203035,true,true
+hybrid-32768,War and Peace,2600,3252909,798883,true,true,798883,true,3359610,936782,true,true
+hybrid-32768,Moby-Dick,2701,1225791,309425,true,true,309425,true,1276315,362346,true,true
+hybrid-32768,Strange Case of Dr Jekyll and Mr Hyde,43,140354,34766,true,true,34766,true,163495,45863,true,true
+hybrid-32768,A Christmas Carol,46,157042,40697,true,true,40697,true,182250,54112,true,true
+hybrid-32768,The Great Gatsby,64317,277458,69740,true,true,69740,true,306553,88349,true,true
+hybrid-32768,Frankenstein,84,420105,98012,true,true,98012,true,448885,119615,true,true
+hybrid-32768,A Tale of Two Cities,98,766033,191204,true,true,191204,true,807197,228167,true,true
+boundary-32768,King James Bible,10,4143894,1054902,true,true,1054902,true,4455950,1340031,true,true
+boundary-32768,Alice’s Adventures in Wonderland,11,149089,38677,true,true,38677,true,174311,51374,true,true
+boundary-32768,Pride and Prejudice,1342,692415,164022,true,true,164022,true,772386,214516,true,true
+boundary-32768,Les Misérables,135,3214708,802832,true,true,802832,true,3369207,965310,true,true
+boundary-32768,Hamlet,1524,176975,48929,true,true,48929,true,206895,67709,true,true
+boundary-32768,The Adventures of Sherlock Holmes,1661,572332,141424,true,true,141424,true,607606,170590,true,true
+boundary-32768,The Raven,17192,6270,1604,true,true,1604,true,66484,21196,true,true
+boundary-32768,The Yellow Wallpaper,1952,31586,8160,true,true,8160,true,52571,15459,true,true
+boundary-32768,The Tell-Tale Heart,2148,11312,2878,true,true,2878,true,638474,202710,true,true
+boundary-32768,War and Peace,2600,3252909,798031,true,true,798031,true,3359610,936553,true,true
+boundary-32768,Moby-Dick,2701,1225791,308983,true,true,308983,true,1276315,362497,true,true
+boundary-32768,Strange Case of Dr Jekyll and Mr Hyde,43,140354,34702,true,true,34702,true,163495,45845,true,true
+boundary-32768,A Christmas Carol,46,157042,40650,true,true,40650,true,182250,54127,true,true
+boundary-32768,The Great Gatsby,64317,277458,69677,true,true,69677,true,306553,88384,true,true
+boundary-32768,Frankenstein,84,420105,97802,true,true,97802,true,448885,119543,true,true
+boundary-32768,A Tale of Two Cities,98,766033,191269,true,true,191269,true,807197,228425,true,true

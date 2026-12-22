@@ -15,6 +15,10 @@ entries and adds 506 spellings for which MorphyNet supplied competing
 analyses. The default embedded dictionary and existing tokeniser JSON
 files stay unchanged.
 
+See the [Gutenberg experiments](../../doc/training/gutenberg-morphology/README.md)
+for both dictionary comparisons, the 2,056 verb pairs and reconstruction
+checks at all four vocabulary sizes.
+
 To repeat the frequency pass, run the following from the repository root
 with the pinned MorphyNet English tables and the same training text.
 Choose fresh output paths.
