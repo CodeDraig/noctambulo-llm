@@ -55,11 +55,8 @@ def surface_pair(lemma, word, affix, side):
     return None
 
 
-def build(directory, files):
-    words = set()
-    for path in files:
-        words.update(w.lower() for w in re.findall(r"[^\W\d_]+", path.read_text()) if w.isascii())
-    choices = defaultdict(set)
+def relations(directory, words):
+    """Yield eligible (spelling, surface split, lemma) records, including repeated tags."""
     for name, digest in HASHES.items():
         data = (directory / name).read_bytes()
         if sha256(data).hexdigest() != digest:
@@ -77,7 +74,16 @@ def build(directory, files):
                 continue
             pair = surface_pair(lemma, word, affix, side)
             if pair and min(map(len, pair)) > 0:
-                choices[word].add(pair)
+                yield word, pair, lemma
+
+
+def build(directory, files):
+    words = set()
+    for path in files:
+        words.update(w.lower() for w in re.findall(r"[^\W\d_]+", path.read_text()) if w.isascii())
+    choices = defaultdict(set)
+    for word, pair, _ in relations(directory, words):
+        choices[word].add(pair)
 
     # Multiple incompatible analyses need a decision in the exception list.
     def parts(word):
