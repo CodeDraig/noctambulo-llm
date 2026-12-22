@@ -1,0 +1,10 @@
+boundary_shorter,selective_shorter,pairs,base_ends_in_e,unchanged_spelling_pairs
+equal,equal,1342,374,740
+equal,past,147,134,0
+equal,ing,18,12,1
+past,equal,70,67,0
+past,past,427,313,1
+past,ing,3,0,0
+ing,equal,16,16,0
+ing,past,2,2,0
+ing,ing,31,18,2

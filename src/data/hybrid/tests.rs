@@ -112,6 +112,7 @@ fn hybrid_trains_an_ordinary_reversible_tokenizer() -> Result<()> {
 fn english_hybrid_matches_the_verb_audit() -> Result<()> {
     check_verb_audit(
         "english-hybrid",
+        8192,
         7,
         [530, 1405, 121],
         [111, 577, 56],
@@ -123,6 +124,7 @@ fn english_hybrid_matches_the_verb_audit() -> Result<()> {
 fn boundary_hybrid_matches_the_verb_audit() -> Result<()> {
     check_verb_audit(
         "english-hybrid-boundary",
+        8192,
         10,
         [593, 1393, 70],
         [52, 687, 5],
@@ -130,8 +132,21 @@ fn boundary_hybrid_matches_the_verb_audit() -> Result<()> {
     )
 }
 
+#[test]
+fn selective_matches_the_verb_audit() -> Result<()> {
+    check_verb_audit(
+        "english-hybrid-selective",
+        16384,
+        7,
+        [576, 1428, 52],
+        [1, 740, 3],
+        [739, 734, 635],
+    )
+}
+
 fn check_verb_audit(
     name: &str,
+    size: usize,
     column: usize,
     expected: [usize; 3],
     expected_simple: [usize; 3],
@@ -141,7 +156,7 @@ fn check_verb_audit(
         .join("tokenizers")
         .join(name);
     let tok = LlmTokenizer::from_file(dir.join("custom_tokenizer.json"))?;
-    assert_eq!(tok.vocab_size(), 8192);
+    assert_eq!(tok.vocab_size(), size);
     assert_eq!(tok.end_of_text_id(), Some(0));
     assert_eq!(tok.inner().token_to_id("<|padding|>"), Some(1));
     for symbol in ByteLevel::alphabet() {
@@ -289,8 +304,20 @@ fn round_trip(tok: &LlmTokenizer, text: &str) -> Result<Vec<u32>> {
 
 #[test]
 fn boundary_paragraphs_round_trip() -> Result<()> {
-    let tok = LlmTokenizer::from_file(packaged("english-hybrid-boundary"))?;
-    let dir = std::env::temp_dir().join(format!("noctambulo_paragraphs_{}", std::process::id()));
+    check_paragraphs("english-hybrid-boundary", [4_211_149, 5_408_355])
+}
+
+#[test]
+fn selective_paragraphs_round_trip() -> Result<()> {
+    check_paragraphs("english-hybrid-selective", [3_963_927, 5_081_995])
+}
+
+fn check_paragraphs(name: &str, expected: [usize; 2]) -> Result<()> {
+    let tok = LlmTokenizer::from_file(packaged(name))?;
+    let dir = std::env::temp_dir().join(format!(
+        "noctambulo_paragraphs_{name}_{}",
+        std::process::id()
+    ));
     fs::create_dir(&dir)?;
     let check = |path: &Path| -> Result<usize> {
         let text = fs::read_to_string(path)?;
@@ -328,7 +355,7 @@ fn boundary_paragraphs_round_trip() -> Result<()> {
             totals[0] += selected;
             totals[1] += original;
         }
-        assert_eq!(totals, [4_211_149, 5_408_355]);
+        assert_eq!(totals, expected);
     }
     Ok(())
 }

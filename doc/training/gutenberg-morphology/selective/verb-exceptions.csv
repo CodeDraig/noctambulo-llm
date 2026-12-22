@@ -1,0 +1,11 @@
+lemma,reason,past,ing,past_rule,ing_rule
+examin,fused,␣examine|d,␣examin|ing,other_split,original
+judg,fused,␣judge|d,␣judg|ing,other_split,original
+resound,different,␣res|ound|ed,␣re|sound|ing,original,original
+batter,different,␣batter|ed,␣batt|er|ing,original,original
+rout,fused,␣route|d,␣rout|ing,other_split,original
+debouch,fused,␣deb|ou|che|d,␣deb|ouch|ing,too_few,original
+repass,different,␣rep|ass|ed,␣re|pass|ing,original,original
+slipper,fused,␣slipp|er|ed,␣slipp|ering,original,absent
+refill,different,␣ref|ill|ed,␣re|fill|ing,original,original
+scamper,different,␣sc|am|per|ed,␣scamp|er|ing,original,original

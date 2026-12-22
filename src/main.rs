@@ -211,6 +211,8 @@ enum TokenizerAlgorithm {
     Hybrid,
     /// Learn hybrid merges and enforce the same surface cuts when encoding.
     HybridBoundary,
+    /// Extend the frozen Gutenberg boundary vocabulary from 8192 to 16384.
+    HybridSelective,
 }
 
 #[derive(Args)]
@@ -221,13 +223,13 @@ struct TrainTokenizerArgs {
     /// Destination for the trained tokenizer
     #[arg(long, default_value = "custom_tokenizer.json")]
     output: String,
-    /// One author label per source, in source order (both hybrids)
+    /// One author label per source, in source order (hybrid algorithms)
     #[arg(long, value_delimiter = ',')]
     authors: Vec<String>,
-    /// One genre label per source, in source order (both hybrids)
+    /// One genre label per source, in source order (hybrid algorithms)
     #[arg(long, value_delimiter = ',')]
     genres: Vec<String>,
-    /// Surface-form TSV to override or extend English analyses (both hybrids)
+    /// Surface-form TSV to override or extend English analyses (hybrid and hybrid-boundary)
     #[arg(long)]
     lexicon: Option<PathBuf>,
     /// HF dataset repo ID(s) (comma-separated, e.g. roneneldan/TinyStories)
@@ -239,11 +241,12 @@ struct TrainTokenizerArgs {
     /// Target file name inside HF dataset repo
     #[arg(long, default_value = "TinyStories-train.txt")]
     dataset_file: String,
-    /// Vocabulary size (minimum 258, defaults to 8192 for hybrid-boundary)
+    /// Vocabulary size (hybrid-boundary defaults to 8192, hybrid-selective requires 16384)
     #[arg(
         long,
         default_value_t = 8000,
-        default_value_if("algorithm", "hybrid-boundary", "8192")
+        default_value_if("algorithm", "hybrid-boundary", "8192"),
+        default_value_if("algorithm", "hybrid-selective", "16384")
     )]
     vocab_size: usize,
     /// Mix weights per source (comma-separated, same order as --file).
@@ -627,9 +630,12 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             if !hybrid
                 && (!args.authors.is_empty() || !args.genres.is_empty() || args.lexicon.is_some())
             {
-                return Err(
-                    "--authors, --genres and --lexicon require hybrid or hybrid-boundary".into(),
-                );
+                return Err("--authors, --genres and --lexicon require a hybrid algorithm".into());
+            }
+            if args.algorithm == TokenizerAlgorithm::HybridSelective
+                && (args.lexicon.is_some() || args.vocab_size != data::hybrid::selective::SIZE)
+            {
+                return Err("hybrid-selective uses a fixed lexicon and 16384 entries. Omit --lexicon and --vocab-size.".into());
             }
             if hybrid && (!args.weights.is_empty() || args.max_chars != 0) {
                 return Err("Hybrid training needs separate sources. Omit --weights and --max-chars, which mix sources before BPE training.".into());
@@ -665,6 +671,14 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 })
             {
                 return Err("Tokenizer output must be separate from its inputs".into());
+            }
+            if args.algorithm == TokenizerAlgorithm::HybridSelective {
+                return data::hybrid::selective::train(
+                    &sources,
+                    &args.authors,
+                    &args.genres,
+                    Path::new(&args.output),
+                );
             }
             if hybrid {
                 return data::hybrid::train(
@@ -1633,6 +1647,7 @@ mod tests {
         assert_eq!(size("bpe"), 8000);
         assert_eq!(size("hybrid"), 8000);
         assert_eq!(size("hybrid-boundary"), 8192);
+        assert_eq!(size("hybrid-selective"), 16384);
     }
 
     #[test]

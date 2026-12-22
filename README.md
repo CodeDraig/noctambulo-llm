@@ -160,6 +160,11 @@ The [boundary-only hybrid](doc/training/boundary-hybrid.md) keeps those
 8,192 IDs and applies the English cuts during encoding as well. Use
 `--algorithm hybrid-boundary` to train it or copy the packaged JSON to a
 fresh run directory and prepare new datasets.
+The [selective hybrid](tokenizers/english-hybrid-selective/README.md)
+extends the frequency-resolved Gutenberg boundary vocabulary from 8,192
+to 16,384 entries. Use `--algorithm hybrid-selective` to fit it.
+The [audit](doc/training/gutenberg-morphology/selective/README.md)
+compares vocabulary use, verb pairs and reconstruction.
 Keep existing checkpoints with their original tokenizer.
 
 ### Web console

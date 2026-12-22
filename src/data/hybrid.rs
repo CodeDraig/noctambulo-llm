@@ -1,6 +1,7 @@
-//! Both English hybrids learn identical BPE merges. The boundary variant
-//! also applies the surface cuts when encoding new text.
+//! The original hybrids share a merge trainer. Selective continues a
+//! frozen boundary model with evidence-weighted merges.
 mod boundary;
+pub mod selective;
 use super::tokenizer::{byte_tokenizer, byte_trainer};
 pub(crate) use boundary::{BOUNDARY_TYPE, RuntimePreTokenizer};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -57,7 +58,10 @@ fn add_analyses(lexicon: &mut Lexicon, data: &str) -> Result<()> {
     Ok(())
 }
 
-fn read_sources(paths: &[PathBuf]) -> Result<HashMap<String, Occurrences>> {
+fn read_sources(
+    paths: &[PathBuf],
+    mut observe: impl FnMut(&str),
+) -> Result<HashMap<String, Occurrences>> {
     let bytes = ByteLevel::default().add_prefix_space(false);
     let mut words = HashMap::<String, Occurrences>::new();
     for (index, path) in paths.iter().enumerate() {
@@ -65,6 +69,7 @@ fn read_sources(paths: &[PathBuf]) -> Result<HashMap<String, Occurrences>> {
         let mut reader = BufReader::new(file);
         let mut line = String::new();
         while reader.read_line(&mut line)? != 0 {
+            observe(&line);
             // Keep the line ending, just as Tokenizer::train_from_files does.
             let mut text = PreTokenizedString::from(line.as_str());
             bytes.pre_tokenize(&mut text)?;
@@ -189,7 +194,7 @@ pub fn train(
     if let Some(path) = overrides {
         add_analyses(&mut lexicon, &fs::read_to_string(path)?)?;
     }
-    let words = read_sources(sources)?;
+    let words = read_sources(sources, |_| {})?;
     if words.is_empty() {
         return Err("Hybrid tokenizer training requires nonempty text".into());
     }
